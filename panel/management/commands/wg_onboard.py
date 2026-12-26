@@ -33,7 +33,7 @@ def tick():
             refresh_connection(c, scheduled=True)
         except Exception as error:
             logger.warning("Initial check %s failed (%s)", c.pk, type(error).__name__)
-            # Do not keep attempting a login every three seconds after an
+            # Do not keep attempting a login every second after an
             # unexpected exception, or overwrite a concurrent manual change.
             Connection.objects.filter(
                 pk=c.pk, wg_setup_started=c.wg_setup_started, wg_setup_started__isnull=False,
@@ -56,10 +56,11 @@ def resume_rejoins():
     ).select_related("router", "wg_peer__router__wireguardlease")
     resumed = 0
     for c in waiting:
-        if c.wg_peer.tunnel[0] != "online" or c.endpoint != auto_endpoint(c.wg_peer):
+        if c.endpoint != auto_endpoint(c.wg_peer):
             continue
-        hint = recall(c)
-        if not hint or not hint.renamed:
+        # A restart can leave an old hub snapshot. Queue the profile now,
+        # but tick() still requires a fresh handshake before any connection.
+        if not recall(c):
             continue
         # Only queue a first login. The regular worker owns the lock, checks
         # the current profile again and runs the normal retry policy.
@@ -78,7 +79,7 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--once", action="store_true")
         parser.add_argument("--resume-rejoins", action="store_true",
-                            help="Queue recent stalled renamed clients with one saved TLS identity and exit")
+                            help="Queue recent stalled SNI profiles with an unambiguous TLS identity and exit")
 
     def handle(self, *args, **options):
         if options.get("resume_rejoins"):

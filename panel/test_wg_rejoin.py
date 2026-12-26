@@ -114,6 +114,36 @@ class RejoinTests(TestCase):
             self.assertEqual((new.status, new.endpoint), ("online", self.endpoint))
             self.assertEqual(resume_rejoins(), 0)
 
+    def test_stalled_profile_with_duplicate_label_waits_for_current_hub_snapshot(self):
+        with tls_router(require_sni=True, hostname=NAME) as server:
+            self.retire()
+            new = self.add("Клиент")
+            Router.objects.create(owner=self.owner, name="Клиент")
+            Connection.objects.update(wg_setup_started=None, status="offline", diagnostic_message=SNI_HTTP_DENIED,
+                                      checked_at=timezone.now())
+            WireGuardPeer.objects.update(checked_at=timezone.now()-timedelta(minutes=5))
+            server.requests.clear()
+            self.assertEqual(resume_rejoins(), 1)
+            tick()
+            self.assertFalse(server.requests)
+            WireGuardPeer.objects.update(checked_at=timezone.now(), handshake=timezone.now())
+            tick()
+            new.refresh_from_db()
+            self.assertEqual((new.status, new.endpoint), ("online", self.endpoint))
+
+    def test_resume_exact_name_skips_failed_password(self):
+        with tls_router(require_sni=True, hostname=NAME):
+            self.retire()
+            new = self.add()
+            Connection.objects.update(wg_setup_started=None, status="offline", diagnostic_message="HTTP 401",
+                                      checked_at=timezone.now())
+            self.assertEqual(resume_rejoins(), 0)
+            Connection.objects.update(diagnostic_message=SNI_HTTP_DENIED)
+            self.assertEqual(resume_rejoins(), 1)
+            tick()
+            new.refresh_from_db()
+            self.assertEqual(new.status, "online")
+
     def test_ambiguous_names_stay_in_manual_settings_only(self):
         with tls_router(require_sni=True, hostname=NAME) as server:
             self.retire()
@@ -183,7 +213,7 @@ class RejoinTests(TestCase):
         profile.router.save()
         self.assertTrue(recall(profile))
         duplicate = Router.objects.create(owner=self.owner, name="дача")
-        self.assertIsNone(recall(profile))
+        self.assertTrue(recall(profile).renamed)
         duplicate.delete()
         record = RouterCertificate.objects.get()
         RouterCertificate.objects.update(sealed="invalid")

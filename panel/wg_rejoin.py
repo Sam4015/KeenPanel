@@ -109,17 +109,20 @@ def automatic_hint(router):
     """Prefer the exact owner/label pair. Never enumerate other names on the wire."""
     records = RouterCertificate.objects.filter(owner_id=router.owner_id, expires_at__gt=timezone.now())
     tag = lookup(router)
-    record = records.filter(lookup=tag).first()
-    renamed = record is None
-    if renamed:
-        candidates = list(records[:2])
-        if len(candidates) != 1:
-            return
+    candidates = list(records[:2])
+    if len(candidates) == 1:
+        # A non-unique display name cannot disambiguate anything. With one
+        # certificate the verified TLS key alone determines the device.
         record = candidates[0]
-    if unique_label(router):
-        data = unpack(record.sealed, record.lookup)
-        if data:
-            return Hint(record, *data, renamed=renamed)
+    elif candidates and unique_label(router):
+        record = records.filter(lookup=tag).first()
+        if not record:
+            return
+    else:
+        return
+    data = unpack(record.sealed, record.lookup)
+    if data:
+        return Hint(record, *data, renamed=record.lookup != tag or not unique_label(router))
 
 
 def recall(connection):
