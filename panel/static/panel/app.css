@@ -68,7 +68,7 @@ svg { width:19px; height:19px; flex:none; fill:none; stroke:currentColor; stroke
 .badge { background:var(--wash); padding:5px 10px; border-radius:24px }
 .badge i,.state i,.status-led,.chart-body i { display:inline-block; flex:none; width:7px; height:7px; border-radius:50%; background:var(--state,var(--muted)) }
 .status-led { margin-right:4px; vertical-align:1px }
-.card,.form-card,.empty-state,.panel-card,.client-table,.wg-card,.app-choices a,.choice,.notice {
+.card,.form-card,.empty-state,.panel-card,.client-table,.wg-card,.app-choices>*,.choice,.notice {
   padding:var(--pad); background:var(--surface); border-radius:20px; border:1px solid var(--line); box-shadow:0 3px 8px #18396003;
 }
 .hero { background:linear-gradient(130deg,var(--surface) 30%,var(--tint)); border-color:var(--edge) }
@@ -81,7 +81,7 @@ svg { width:19px; height:19px; flex:none; fill:none; stroke:currentColor; stroke
 @media(hover:hover) {
   .primary:hover:not(:disabled) { background:#085da8 }
   .secondary:hover,.client-panel-link:hover,.square:hover,.dialog-close:hover,.actions :is(button,a):hover,.interface-filter-toggle:hover { background:var(--line) }
-  .app-choices a:hover,.choice:hover { border-color:var(--blue) }
+  .app-choices>a:hover,.choice:hover { border-color:var(--blue) }
   .text-btn:hover,.back-link:hover,.section-title a:hover { text-decoration:underline }
 }
 
@@ -135,15 +135,6 @@ svg { width:19px; height:19px; flex:none; fill:none; stroke:currentColor; stroke
 .section-title h2 { font-size:18px }
 .app-item,.wg-app { display:grid; align-items:center; grid-template-columns:40px 1fr auto 32px; gap:10px; border-top:1px solid var(--line); padding:12px 0 }
 #apps { scroll-margin-top:80px }
-.quick-apps form { border-top:1px solid var(--line) }
-.quick-apps button { text-align:left; padding-block:12px; font-size:14px; font-weight:700 }
-.quick-apps .secondary { flex:none; padding-inline:10px }
-.quick-apps button small { font-size:11px }
-@media (max-width:380px) {
-  .quick-apps button { gap:7px; font-size:13px }
-  .quick-apps .secondary { font-size:12px; padding-inline:7px }
-  .quick-apps .secondary svg { display:none }
-}
 .app-item:last-child,.wg-app:last-child { padding-bottom:0 }
 .app-item small { font-size:11px }
 .app-item .primary,.app-item .secondary { color:var(--blue); background:var(--soft); min-height:38px; padding:7px 10px; font-size:12px; gap:4px }
@@ -243,8 +234,18 @@ input:is([type=checkbox],[type=radio]) { width:20px; height:20px; flex:none; mar
 .login-card h1 { font-size:25px }
 .login-card .muted { margin:5px 0 22px }
 .app-choices { display:grid; gap:12px }
-.app-choices a { display:flex; align-items:center; gap:14px; color:var(--text); font-weight:700; padding:16px }
-.app-choices a::after { content:"›"; margin-left:auto; color:var(--blue); font-size:20px }
+.app-choices>* { display:flex; align-items:center; gap:14px; color:var(--text); font-weight:700; padding:16px }
+.quick-app a { display:inline-block; padding-block:4px; font-size:13px }
+.quick-app .secondary { flex:none; padding-inline:10px }
+@media (max-width:420px) {
+  .app-choices>* { padding:12px; gap:9px }
+  .quick-app .secondary svg { display:none }
+}
+@media (max-width:370px) {
+  .quick-app { flex-wrap:wrap }
+  .quick-app .secondary { width:100% }
+}
+.app-choices>a::after { content:"›"; margin-left:auto; color:var(--blue); font-size:20px }
 .app-heading,.app-toggle { display:flex; align-items:center; gap:12px }
 .app-heading h1 { font-size:23px }
 .app-toggle { padding:14px; background:var(--soft); border-radius:12px }

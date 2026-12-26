@@ -634,7 +634,7 @@ class RouterShortcutForm(forms.ModelForm):
 APP_PRESETS = {"awg": ("AWG Manager", 2222), "hydra": ("HydraRoute", 2000)}
 
 
-def quick_apps(peer):
+def quick_apps(peer, apps):
     """Offer only explicit, password-free additions to a managed, working tunnel."""
     if peer.deleting or not peer.firewall_enabled or peer.tunnel[0] != "online" or not proxy_enabled():
         return []
@@ -647,12 +647,11 @@ def quick_apps(peer):
         return []
     if settings.WG_LAN_SLOTS and not lan:
         return []
-    apps = list(peer.apps.all())
     choices = []
     for kind, (name, port) in APP_PRESETS.items():
         if any(app.icon_kind == kind or (app.lan_ip == lan and app.port == port) for app in apps):
             continue
-        # A stale card cannot add an app to a replacement peer or changed Home IP.
+        # A stale form cannot add an app to a replacement peer or changed Home IP.
         binding = (peer.router_id, peer.pk, peer.public, peer.ip, peer.rci.pk, kind, lan, port)
         choices.append(dict(kind=kind, name=name, port=port, lan_ip=lan, host=lan or peer.ip,
                             token=salted_hmac("wg-quick-app", repr(binding), algorithm="sha256").hexdigest()))
@@ -799,12 +798,12 @@ def app_edit(request, pk, app_pk=None):
     quick = post is not None and "quick_app" in post
     if quick:
         if app_pk or link or preset not in APP_PRESETS:
-            return HttpResponseBadRequest("Выберите приложение в карточке клиента.")
-        choice = next((item for item in quick_apps(peer) if item["kind"] == preset
+            return HttpResponseBadRequest("Выберите приложение в списке.")
+        choice = next((item for item in quick_apps(peer, peer.apps.all()) if item["kind"] == preset
                        and constant_time_compare(item["token"], post["quick_app"])), None)
         if not choice:
             messages.info(request, "Проверьте список приложений и подключение. Настройки не изменены.")
-            return redirect(reverse("router", args=[pk]) + "#apps")
+            return redirect("wg_app_add", pk=pk)
         post = dict(name=choice["name"], port=choice["port"], scheme="http",
                     lan_ip=choice["lan_ip"], login_mode=LocalApp.LoginMode.MANUAL)
     if preset == "keenetic":
@@ -835,7 +834,15 @@ def app_edit(request, pk, app_pk=None):
             return redirect("router", pk=pk)
         except IntegrityError:
             form.add_error(None, "Этот адрес уже добавлен. Откройте настройки существующего приложения.")
+    choices = []
+    if not preset:
+        saved = list(peer.apps.all())
+        available = {item["kind"]: item for item in quick_apps(peer, saved)}
+        for kind, (name, _) in APP_PRESETS.items():
+            existing = next((item for item in saved if item.icon_kind == kind), None)
+            choices.append(dict(kind=kind, name=name, existing=existing, quick=available.get(kind)))
     return render(request, "panel/app_form.html", {
+        "app_choices": choices,
         "peer": peer, "form": form, "preset": preset, "link": link, "editing": bool(app_pk),
         "shortcut": peer.apps.filter(login_mode__in=ROUTER_MODES).first() if not app_pk else None,
     })

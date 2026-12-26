@@ -202,13 +202,44 @@ class AppLoginTests(TransactionTestCase):
             endpoint="https://office.example.com:443", status="online",
             interfaces_data=[{"name": "Home", "rci_id": "Bridge0", "type": "Bridge", "ipv4": home}])
 
+    def quick_options(self):
+        page = self.client.get(self.path + "add/", secure=True)
+        return [item["quick"] for item in page.context["app_choices"] if item["quick"]]
+
+    @override_settings(WG_LAN_SLOTS=2)
+    def test_hydra_quick_add_only_in_catalog_until_saved_and_again_after_delete(self):
+        self.managed_card("172.22.9.254")
+        card = self.client.get(self.card, secure=True)
+        self.assertContains(card, f'href="{self.path}add/"')
+        self.assertContains(card, "Пока нет добавленных приложений")
+        for text in ("HydraRoute", "AWG Manager", 'name="quick_app"'):
+            self.assertNotContains(card, text)
+        page = self.client.get(self.path + "add/", secure=True)
+        self.assertContains(page, 'action="?preset=hydra"')
+        self.assertContains(page, 'href="?preset=hydra"')
+        token = self.quick_options()[1]["token"]
+        with patch("panel.wg_views.enqueue"):
+            response = self.client.post(self.path + "add/?preset=hydra", {"quick_app": token}, secure=True)
+            self.assertEqual(response.url, self.card + "#apps")
+            card = self.client.get(self.card, secure=True)
+            self.assertContains(card, "HydraRoute")
+            self.assertNotContains(card, "AWG Manager")
+            self.assertNotContains(card, 'name="quick_app"')
+            page = self.client.get(self.path + "add/", secure=True)
+            edit = f"{self.path}{self.peer.apps.get().pk}/"
+            self.assertContains(page, f'href="{edit}"')
+            self.assertNotContains(page, 'action="?preset=hydra"')
+            self.client.post(edit + "delete/", {"confirm": "delete"}, secure=True)
+        self.assertNotContains(self.client.get(self.card, secure=True), "HydraRoute")
+        self.assertContains(self.client.get(self.path + "add/", secure=True), 'action="?preset=hydra"')
+
     @override_settings(WG_LAN_SLOTS=2)
     def test_quick_add_uses_approved_preset_once_without_credentials(self):
         from .wg_views import reconcile_apps
         self.managed_card("172.22.9.254")
-        page = self.client.get(self.card, secure=True)
+        page = self.client.get(self.path + "add/", secure=True)
         self.assertContains(page, 'name="quick_app"', count=2)
-        awg, hydra = page.context["quick_apps"]
+        awg, hydra = [item["quick"] for item in page.context["app_choices"]]
         self.assertFalse(self.peer.apps.exists())
         url = self.path + "add/?preset=awg"
         data = dict(self.data, quick_app=awg["token"], lan_ip="10.8.8.8", login_mode="awg_entware")
@@ -220,12 +251,12 @@ class AppLoginTests(TransactionTestCase):
         app = self.peer.apps.get()
         self.assertEqual((app.name, app.port, app.lan_ip, app.scheme, app.login_mode, app.encrypted_credentials),
                          ("AWG Manager", 2222, "172.22.9.254", "http", "manual", ""))
-        self.assertEqual(self.client.get(self.card, secure=True).context["quick_apps"], [hydra])
+        self.assertEqual(self.quick_options(), [hydra])
 
     @override_settings(WG_LAN_SLOTS=2)
     def test_quick_add_requires_a_current_home_address_and_ownership(self):
         rci = self.managed_card("192.168.3.1")
-        token = self.client.get(self.card, secure=True).context["quick_apps"][0]["token"]
+        token = self.quick_options()[0]["token"]
         url = self.path + "add/?preset=awg"
         data = {"quick_app": token}
         self.client.post(self.path + "add/?preset=hydra", data, secure=True)
@@ -234,7 +265,7 @@ class AppLoginTests(TransactionTestCase):
             rci.save()
             self.client.post(url, data, secure=True)
             if not snapshot:
-                self.assertNotContains(self.client.get(self.card, secure=True), 'name="quick_app"')
+                self.assertNotContains(self.client.get(self.path + "add/", secure=True), 'name="quick_app"')
         self.client.force_login(User.objects.create_user(username="other"))
         self.assertEqual(self.client.post(url, data, secure=True).status_code, 404)
         self.assertFalse(self.peer.apps.exists())
@@ -242,13 +273,13 @@ class AppLoginTests(TransactionTestCase):
     @override_settings(WG_LAN_SLOTS=0)
     def test_quick_add_tunnel_only_when_managed_and_online(self):
         self.managed_card("192.168.3.1")
-        option = self.client.get(self.card, secure=True).context["quick_apps"][1]
+        option = self.quick_options()[1]
         self.assertEqual(option["host"], self.peer.ip)
         self.peer.firewall_enabled = False
         self.peer.save()
         self.client.post(self.path + "add/?preset=hydra", {"quick_app": option["token"]}, secure=True)
         self.assertFalse(self.peer.apps.exists())
-        self.assertNotContains(self.client.get(self.card, secure=True), 'name="quick_app"')
+        self.assertNotContains(self.client.get(self.path + "add/", secure=True), 'name="quick_app"')
 
     def test_entware_denial_explains_the_reason_without_retry(self):
         app = self.create(login_mode="awg_entware")

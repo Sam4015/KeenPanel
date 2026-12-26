@@ -6,11 +6,28 @@
 <a class="back-link" href="{% if preset and not editing %}{% url 'wg_app_add' peer.router_id %}{% else %}{% url 'router' peer.router_id %}{% endif %}">← {% if preset and not editing %}Выбрать другое приложение{% else %}{{ peer.router.name }}{% endif %}</a>
 {% if not preset %}
 <h1>Добавить приложение</h1>
-<p class="app-caption">Выберите приложение для «{{ peer.router.name }}».</p>
+<p class="app-caption">Выберите приложение для «{{ peer.router.name }}». Добавляйте только те приложения, которые уже установлены на роутере.</p>
 <div class="app-choices">
   <a href="{% if shortcut %}{% url 'wg_app_edit' peer.router_id shortcut.pk %}{% else %}?preset=keenetic{% endif %}">{% include "panel/app_icon.html" with kind="keenetic" %}<span>Keenetic<small>Веб-интерфейс роутера{% if shortcut %} · Уже добавлен{% endif %}</small></span></a>
-  <a href="?preset=awg">{% include "panel/app_icon.html" with kind="awg" %}<span>AWG Manager<small>Управление AmneziaWG</small></span></a>
-  <a href="?preset=hydra">{% include "panel/app_icon.html" with kind="hydra" %}<span>HydraRoute<small>Маршрутизация трафика</small></span></a>
+  {% for item in app_choices %}
+    {% if item.quick %}
+      <form class="quick-app" method="post" action="?preset={{ item.kind }}">
+        {% csrf_token %}
+        {% include "panel/app_icon.html" with kind=item.kind %}
+        <div class="grow">
+          <strong>{{ item.name }}</strong>
+          <small>HTTP · {{ item.quick.host }}:{{ item.quick.port }}</small>
+          <a href="?preset={{ item.kind }}" aria-label="Настроить {{ item.name }}">Настроить</a>
+        </div>
+        <button type="submit" class="secondary" name="quick_app" value="{{ item.quick.token }}" aria-label="Добавить {{ item.name }} через WireGuard, порт {{ item.quick.port }}"><svg><use href="#i-plus"/></svg>Добавить</button>
+      </form>
+    {% else %}
+      <a href="{% if item.existing %}{% url 'wg_app_edit' peer.router_id item.existing.pk %}{% else %}?preset={{ item.kind }}{% endif %}">
+        {% include "panel/app_icon.html" with kind=item.kind %}
+        <span>{{ item.name }}<small>{% if item.existing %}Уже добавлено · Настройки{% elif item.kind == "awg" %}Управление AmneziaWG{% else %}Маршрутизация трафика{% endif %}</small></span>
+      </a>
+    {% endif %}
+  {% endfor %}
   <a href="?preset=custom">{% include "panel/app_icon.html" with kind="custom" %}<span>Другое приложение<small>Указать свой порт и способ входа</small></span></a>
   <a href="{% url 'panel_access_add' peer.router_id %}?kind=extra"><span class="symbol"><svg><use href="#i-globe"/></svg></span><span>По ссылке HTTPS<small>Открывать домен в новой вкладке</small></span></a>
 </div>
