@@ -24,7 +24,7 @@ class OnboardingTests(TestCase):
         self.enterContext(override_settings(KEEN_WG_LOCK=Path(folder) / "lock"))
         self.hub = self.enterContext(patch("panel.wireguard.reconcile", side_effect=lambda peers: {
             "public": SERVER, "stats": {p.public: (0, 0, 0) for p in peers}}))
-        self.firewall = self.enterContext(patch("panel.wg_firewall.sync_firewalls"))
+        self.firewall = self.enterContext(patch("panel.wg_firewall.reconcile", return_value="OK"))
         self.client.force_login(User.objects.create_user(username="owner"))
         self.form = dict(via="wg", name="Офис", wg_start="managed", wg_http="on",
                          wg_username="admin", wg_password="test-password")
@@ -43,7 +43,7 @@ class OnboardingTests(TestCase):
         self.create(False)
         tick()
         self.hub.assert_called_once()
-        WireGuardPeer.objects.update(checked_at=timezone.now()-timedelta(seconds=12))
+        WireGuardPeer.objects.update(checked_at=timezone.now()-timedelta(seconds=4))
         self.hub.side_effect = lambda peers: {
             "public": SERVER, "stats": {p.public: (int(timezone.now().timestamp()), 1, 2) for p in peers}}
         with tls_router() as server:
@@ -57,6 +57,23 @@ class OnboardingTests(TestCase):
         self.assertIsNone(c.wg_setup_started)
         self.firewall.assert_called_once()
         self.assertContains(self.client.get(self.path, secure=True), "Открыть Keenetic")
+
+    def test_new_client_without_history_starts_first_login_at_online_even_for_late_import(self):
+        self.create(False)
+        Connection.objects.update(wg_setup_started=timezone.now()-timedelta(days=1))
+        with tls_router(plain=True) as server:
+            server.unreachable = {(self.peer.ip, 443)}
+            tick()
+            self.assertFalse(server.destinations)
+            WireGuardPeer.objects.update(handshake=timezone.now(), checked_at=timezone.now())
+            tick()
+            c = Connection.objects.get()
+            self.assertEqual((c.status, c.endpoint), ("online", f"http://{self.peer.ip}:80"))
+            self.assertIsNone(c.wg_setup_started)
+            server.destinations.clear()
+            tick()
+            call_command("wg_check")
+            self.assertFalse(server.destinations)
 
     def test_network_retries_are_bounded_and_do_not_spend_certificate_budget(self):
         self.create()

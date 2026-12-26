@@ -316,6 +316,12 @@ def access(request, pk):
             editor = "name"
         else:
             editor = ""
+        if editor == "name" and not context.get("replace_login"):
+            pairing = wg_setup.pairing(peer, current)
+            if pairing:
+                from .wg_rejoin import choices
+                context["pairing"] = pairing
+                context["remembered"] = choices(current, pairing["binding"])
         context.update(editor=editor, editors=editors, tunnel=peer.tunnel)
         return render(request, "panel/access.html", context)
 

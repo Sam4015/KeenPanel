@@ -400,7 +400,21 @@ def choose_access(peer, *, wg_auto_lan=None, wg_auto_http=False, remembered=None
             raise
         strict_vpn = tls_diagnostic(first) == SNI_REQUIRED
         if strict_vpn and remembered:
-            return remembered.endpoint, ""
+            if not remembered.renamed or not (wg_auto_http or wg_auto_lan):
+                return remembered.endpoint, ""
+            # A renamed device is only a candidate. If the router explicitly
+            # rejects this SNI, keep its normal approved discovery paths.
+            # A certificate/key failure must never downgrade to HTTP.
+            handler = PeerHandler(remembered.endpoint, peer.ip, expected_key=remembered.key)
+            try:
+                with closing(handler.connection(handler.origin.netloc, timeout=3)) as conn:
+                    conn.connect()
+                return remembered.endpoint, ""
+            except ssl.SSLCertVerificationError:
+                raise HubError(REJOIN_FAILED) from None
+            except ssl.SSLError as exc:
+                if tls_diagnostic(exc) != SNI_REQUIRED:
+                    raise
         if wg_auto_lan:
             try:
                 return auto_endpoint(peer, wg_auto_lan), read_peer_pin(peer, wg_auto_lan)

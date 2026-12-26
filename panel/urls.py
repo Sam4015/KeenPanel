@@ -243,9 +243,6 @@ def router_detail(request, pk):
             del request.session["wg_download"]
             info["download_now"] = True
     info["pairing"] = wg_setup.pairing(info["peer"], info["wg_connection"])
-    if info["pairing"]:
-        from .wg_rejoin import choices
-        info["remembered"] = choices(info["wg_connection"], info["pairing"]["binding"])
     try:
         wg_network = wireguard.network() if settings.WG_ENDPOINT else None
     except wireguard.HubError:

@@ -23,7 +23,7 @@ def tick():
     # One shared hub snapshot while importing. Older imports use the ordinary
     # 45-second snapshot but still trigger a check as soon as it arrives.
     if profiles.filter(wg_peer__handshake__isnull=True, wg_setup_started__gt=now-timedelta(minutes=5),
-                       wg_peer__checked_at__lte=now-timedelta(seconds=9)).exists():
+                       wg_peer__checked_at__lte=now-timedelta(seconds=3)).exists():
         synchronize()
     for c in profiles.filter(wg_peer__handshake__isnull=False).select_related(
             "wg_peer__router__wireguardlease").order_by("wg_setup_started"):
@@ -43,13 +43,47 @@ def tick():
                      checked_at=timezone.now(), wg_setup_started=None, wg_retry_at=None, wg_retries=0)
 
 
+def resume_rejoins():
+    """One explicit upgrade pass for recent, stalled SNI enrollments only."""
+    from panel.wg_rejoin import recall
+    from panel.wg_transport import SNI_MESSAGES, auto_endpoint
+
+    waiting = Connection.objects.filter(
+        wg_setup_started__isnull=True, wg_retry_at__isnull=True, wg_tls_pin="pending",
+        status="offline", diagnostic_message__in=SNI_MESSAGES, checked_at__gte=timezone.now()-timedelta(days=1),
+        auth_method="digest", password__startswith="fernet$", wg_peer__deleting=False,
+        wg_peer__enabled=True, wg_peer__registered=True, wg_peer__handshake__isnull=False,
+    ).select_related("router", "wg_peer__router__wireguardlease")
+    resumed = 0
+    for c in waiting:
+        if c.wg_peer.tunnel[0] != "online" or c.endpoint != auto_endpoint(c.wg_peer):
+            continue
+        hint = recall(c)
+        if not hint or not hint.renamed:
+            continue
+        # Only queue a first login. The regular worker owns the lock, checks
+        # the current profile again and runs the normal retry policy.
+        resumed += Connection.objects.filter(
+            pk=c.pk, wg_peer=c.wg_peer, wg_peer__public=c.wg_peer.public,
+            status="offline", checked_at=c.checked_at, diagnostic_message=c.diagnostic_message,
+            wg_setup_started__isnull=True, wg_tls_pin="pending", password=c.password,
+            wg_peer__deleting=False, wg_peer__enabled=True, endpoint=c.endpoint,
+        ).update(wg_setup_started=timezone.now(), wg_retry_at=timezone.now(), wg_retries=0)
+    return resumed
+
+
 class Command(BaseCommand):
     help = "Check newly joined WireGuard clients even when the card is closed."
 
     def add_arguments(self, parser):
         parser.add_argument("--once", action="store_true")
+        parser.add_argument("--resume-rejoins", action="store_true",
+                            help="Queue recent stalled renamed clients with one saved TLS identity and exit")
 
     def handle(self, *args, **options):
+        if options.get("resume_rejoins"):
+            self.stdout.write(f"Queued first RCI checks: {resume_rejoins()}")
+            return
         while True:
             try:
                 tick()
@@ -60,4 +94,4 @@ class Command(BaseCommand):
                 sleep(10)
             if options["once"]:
                 return
-            sleep(3)
+            sleep(1)

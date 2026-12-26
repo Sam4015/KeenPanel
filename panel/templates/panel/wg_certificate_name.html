@@ -1,3 +1,19 @@
+{% if remembered|length > 1 %}
+  <details class="wg-guide">
+    <summary>Несколько сохранённых сертификатов</summary>
+    <small>Выберите запись по дате удаления. До входа панель сверит открытый ключ сертификата через этот туннель.</small>
+    <form method="post" action="{% url 'wg_access' router.pk %}">{% csrf_token %}
+      <input type="hidden" name="access" value="remembered">
+      <label>Прежнее подключение
+        <select name="choice" required>
+          <option value="">Выберите запись</option>
+          {% for hint in remembered %}<option value="{{ hint.value }}">{{ hint.removed|date:"d.m H:i" }} · …{{ hint.suffix }}</option>{% endfor %}
+        </select>
+      </label>
+      <button type="submit" class="secondary wide">Сверить и подключить</button>
+    </form>
+  </details>
+{% endif %}
 <form method="post" class="form-card">{% csrf_token %}
   {% if replace_login %}
     <strong>Проверьте логин и пароль для этого имени.</strong>
@@ -11,6 +27,17 @@
 {% if not replace_login %}
   <details class="access-help">
     <summary>Где найти имя сертификата?</summary>
+    {% if pairing %}
+      <small>Можно выбрать сохранённый ответ /rci/show/acme из локального интерфейса роутера. На сервер передаётся только имя сертификата.</small>
+      <form method="post" action="{% url 'wg_access' router.pk %}" data-certificate-file>{% csrf_token %}
+        <input type="hidden" name="binding" value="{{ pairing.binding }}">
+        <input type="hidden" name="access" value="card_name">
+        <input type="hidden" name="hostname">
+        <input type="file" aria-label="Данные сертификата" hidden>
+        <button type="button" class="secondary wide">Выбрать файл роутера</button>
+        <small role="status"></small>
+      </form>
+    {% endif %}
     {% if local_router %}
       <p>Если вы в сети этого клиента и уже вошли на http://{{ local_router }}, откройте данные сертификата и вставьте ответ целиком.</p>
       <a class="secondary wide" href="http://{{ local_router }}/rci/show/acme" target="_blank" rel="noopener noreferrer">Открыть данные сертификата <svg aria-hidden="true"><use href="#i-open"/></svg></a>

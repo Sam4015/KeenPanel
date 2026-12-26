@@ -8,13 +8,14 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from .management.commands.check_status import refresh_connection
-from .management.commands.wg_onboard import tick
+from .management.commands.wg_onboard import resume_rejoins, tick
 from .models import Connection, Router, RouterCertificate, User, WireGuardPeer
 from .secrets import decrypt_secret
 from .test_wg_https import tls_router
 from .test_wg_upgrade import NAME
 from .test_wireguard import CONFIG, SERVER
-from .wg_rejoin import recall
+from .wg_rejoin import recall, seal, unpack
+from .wg_transport import SNI_HTTP_DENIED
 from .wireguard import expire_leases, HubError
 
 
@@ -79,31 +80,71 @@ class RejoinTests(TestCase):
             self.assertEqual(set(server.destinations), {(new.wg_peer.ip, 443)})
             self.assertFalse(RouterCertificate.objects.exists())
 
-    def test_new_label_requires_an_explicit_bound_choice(self):
+    def test_renamed_router_logs_in_on_first_handshake_without_card_and_only_once(self):
         with tls_router(require_sni=True, hostname=NAME) as server:
             self.retire()
+            new = self.add("Под другим именем")
+            server.requests.clear()
+            server.destinations.clear()
+            tick()
+            tick()
+            new.refresh_from_db()
+            self.assertEqual((new.status, new.endpoint, new.wg_tls_pin), ("online", self.endpoint, ""))
+            self.assertEqual(set(server.destinations), {(new.wg_peer.ip, 443)})
+            self.assertEqual(sum(p == "/auth" for p, _ in server.requests), 2)
+            self.assertFalse(RouterCertificate.objects.exists())
+            self.assertIsNone(new.wg_setup_started)
+            self.assertTrue(new.wg_tls_identity)
+
+    def test_stalled_renamed_router_gets_one_automatic_check_after_upgrade(self):
+        with tls_router(require_sni=True, hostname=NAME) as server:
+            self.retire()
+            new = self.add("Изменили название")
+            Connection.objects.update(wg_setup_started=None, status="offline", diagnostic_message=SNI_HTTP_DENIED,
+                                      checked_at=timezone.now())
+            server.requests.clear()
+            page = self.client.get(self.path, secure=True)
+            for label in ("Сверить и подключить", "Выбрать файл роутера", "Проверить локальный адрес"):
+                self.assertNotContains(page, label)
+            self.assertEqual(resume_rejoins(), 1)
+            self.assertEqual(resume_rejoins(), 0)
+            self.assertFalse(server.requests)
+            tick()
+            new.refresh_from_db()
+            self.assertEqual((new.status, new.endpoint), ("online", self.endpoint))
+            self.assertEqual(resume_rejoins(), 0)
+
+    def test_ambiguous_names_stay_in_manual_settings_only(self):
+        with tls_router(require_sni=True, hostname=NAME) as server:
+            self.retire()
+            record = RouterCertificate.objects.get()
+            tag = "f"*64
+            RouterCertificate.objects.create(owner=self.owner, lookup=tag,
+                sealed=seal(tag, *unpack(record.sealed, record.lookup)), expires_at=record.expires_at)
             new = self.add("Офис")
             new.wg_auto_http = False
             new.save()
             server.names.clear()
             tick()
             self.assertNotIn(NAME, server.names)
-            page = self.client.get(self.path, secure=True)
+            self.assertEqual(resume_rejoins(), 0)
+            self.assertNotContains(self.client.get(self.path, secure=True), "Сверить и подключить")
+            access = self.path + "wg/access/"
+            page = self.client.get(access, secure=True)
             self.assertContains(page, "Сверить и подключить")
             self.assertNotContains(page, NAME)
             choice = page.context["remembered"][0]["value"]
-            access = self.path + "wg/access/"
             post = {"access": "remembered", "choice": choice}
             server.requests.clear()
             self.client.post(access, dict(post, choice="f"*64), secure=True)
             Connection.objects.update(checked_at=timezone.now() - timedelta(minutes=10))
             self.client.post(access, post, secure=True)
             self.assertFalse(server.requests)
-            post["choice"] = self.client.get(self.path, secure=True).context["remembered"][0]["value"]
+            post["choice"] = self.client.get(access, secure=True).context["remembered"][0]["value"]
             self.client.post(access, post, secure=True)
             new.refresh_from_db()
             self.assertEqual((new.status, new.endpoint), ("online", self.endpoint))
-            self.assertFalse(RouterCertificate.objects.exists())
+            self.assertEqual(RouterCertificate.objects.count(), 1)
 
     def test_new_trusted_key_with_identical_name_cannot_receive_credentials(self):
         with tls_router(require_sni=True, hostname=NAME):
@@ -118,19 +159,13 @@ class RejoinTests(TestCase):
             self.assertIn("прежний сертификат", new.diagnostic_message)
             self.assertTrue(RouterCertificate.objects.exists())
 
-    def test_explicit_choice_rejects_another_device_and_does_not_consume_the_hint(self):
+    def test_renamed_device_with_different_key_never_receives_password_or_http(self):
         with tls_router(require_sni=True, hostname=NAME):
             self.retire()
         with tls_router(require_sni=True, hostname=NAME) as server:
             new = self.add("Другой клиент")
-            new.wg_auto_http = False
-            new.save()
             tick()
-            page = self.client.get(self.path, secure=True)
-            token = page.context["remembered"][0]["value"]
-            self.client.post(self.path + "wg/access/", {
-                "access": "remembered", "choice": token,
-            }, secure=True)
+            self.assertEqual(set(server.destinations), {(new.wg_peer.ip, 443)})
             self.assertIn(NAME, server.names)
             self.assertFalse(server.requests)
             new.refresh_from_db()

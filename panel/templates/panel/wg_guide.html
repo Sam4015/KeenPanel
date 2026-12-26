@@ -6,22 +6,8 @@
     {% else %}
       <small>Роутер не сообщил имя до входа. Подключиться по HTTP не удалось.</small>
     {% endif %}
-    {% if on_card and pairing %}
-      <small>Если у этого роутера уже есть карточка с HTTPS через WireGuard, панель сверит туннели при её следующей проверке. Чтобы ускорить подключение, нажмите «Проверить сейчас» в прежней карточке.</small>
-      <small>Не открывайте HTTP из интернета.</small>
-      <details data-local-certificate>
-        <summary>Если доступен только HTTPS</summary>
-        <small>На компьютере с расширением панели войдите в роутер по локальному IP в соседней вкладке. Помощник сверит туннель и передаст имя автоматически.</small>
-        <small>Без помощника сохраните ответ <b>/rci/show/acme</b> из локального интерфейса этого роутера и выберите файл. Панель получит только имя сертификата.</small>
-        <form method="post" action="{% url 'wg_access' router.pk %}" data-certificate-file>{% csrf_token %}
-          <input type="hidden" name="binding" value="{{ pairing.binding }}">
-          <input type="hidden" name="access" value="card_name">
-          <input type="hidden" name="hostname">
-          <input type="file" aria-label="Данные сертификата" hidden>
-          <button type="button" class="secondary wide">Выбрать файл роутера</button>
-          <small role="status"></small>
-        </form>
-      </details>
+    {% if on_card %}
+      <small>Панель проверила доступные способы входа. Настройки доступны в разделе «Подключения → WireGuard → Доступ к роутеру».</small>
     {% endif %}
   {% elif guide.denied %}
     <strong>Роутер запретил HTTP через туннель</strong>
@@ -45,7 +31,7 @@
       <button class="secondary wide" name="wg_http" value="on">Проверить повторно через WireGuard</button>
     </form>
   {% endif %}
-  {% if guide.lan %}
+  {% if guide.lan and not on_card %}
     <details>
       <summary>Проверить локальный адрес {{ guide.lan }}</summary>
       <small>Подтвердите, что {{ guide.lan }} — адрес этого роутера. Панель проверит HTTPS через его туннель{% if guide.tried_http %}, затем при необходимости HTTP{% endif %}.</small>
@@ -58,7 +44,7 @@
     </details>
   {% endif %}
   {% if on_card %}
-    {% if not guide.sni or not guide.tried_http or not pairing %}
+    {% if not guide.sni or not guide.tried_http %}
       <a class="secondary wide" href="{% url 'wg_access' router.pk %}">{% if guide.sni %}Указать имя сертификата{% else %}Другие настройки доступа{% endif %}</a>
     {% endif %}
   {% endif %}

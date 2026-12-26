@@ -1,4 +1,4 @@
-"""One owner, one matching client label, one encrypted TLS hint for 30 days."""
+"""One owner, one unambiguous encrypted TLS hint for 30 days."""
 import json
 import re
 import secrets
@@ -90,10 +90,14 @@ class Hint:
     record: RouterCertificate
     endpoint: str
     key: str
+    renamed: bool = False
 
     def consume(self, connection, *, automatic=True):
         router = Router.objects.filter(pk=connection.router_id).first()
-        if not router or (automatic and (lookup(router) != self.record.lookup or not unique_label(router))):
+        if not router or router.owner_id != self.record.owner_id:
+            return False
+        # The owner, label or set of eligible hints may change during network I/O.
+        if automatic and automatic_hint(router) != self:
             return False
         deleted, _ = RouterCertificate.objects.filter(
             pk=self.record.pk, owner_id=router.owner_id, lookup=self.record.lookup,
@@ -101,15 +105,25 @@ class Hint:
         return bool(deleted)
 
 
-def recall(connection):
-    router = connection.router
+def automatic_hint(router):
+    """Prefer the exact owner/label pair. Never enumerate other names on the wire."""
+    records = RouterCertificate.objects.filter(owner_id=router.owner_id, expires_at__gt=timezone.now())
     tag = lookup(router)
-    record = RouterCertificate.objects.filter(
-        owner_id=router.owner_id, lookup=tag, expires_at__gt=timezone.now()).first()
-    if record and unique_label(router):
-        data = unpack(record.sealed, tag)
+    record = records.filter(lookup=tag).first()
+    renamed = record is None
+    if renamed:
+        candidates = list(records[:2])
+        if len(candidates) != 1:
+            return
+        record = candidates[0]
+    if unique_label(router):
+        data = unpack(record.sealed, record.lookup)
         if data:
-            return Hint(record, *data)
+            return Hint(record, *data, renamed=renamed)
+
+
+def recall(connection):
+    return automatic_hint(connection.router)
 
 
 def options(connection, binding):
