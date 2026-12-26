@@ -142,7 +142,7 @@ class UpgradeTests(TestCase):
             call_command("wg_check")
         app.refresh_from_db()
         self.assertEqual((app.scheme, app.port, app.login_mode), ("https", 443, "router_auto"))
-        self.assertIsNone(app.peer.firewall_checked_at)
+        self.assertGreater(app.peer.firewall_checked_at, self.peer.firewall_checked_at)
         self.assertEqual(ProxyGrant.objects.get().app_id, other.pk)
         self.assertEqual(Connection.objects.get().password, self.c.password)
 

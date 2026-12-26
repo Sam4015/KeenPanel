@@ -243,7 +243,9 @@ def change(router, operation):
         if peer.profile_cleanup:
             RemovalNotice.objects.create(owner_id=router.owner_id, name=router.name, result=peer.profile_cleanup)
         from .wg_rejoin import retire
+        from .notifications import completed
         retire(peer)
+        completed(router, peer.profile_cleanup)
         peer.delete()
         release_client(router)
         return

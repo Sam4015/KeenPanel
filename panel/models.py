@@ -71,6 +71,20 @@ class RemovalResult(models.TextChoices):
     CONFIRMED = "confirmed", "Профиля панели нет в текущей и сохранённой конфигурации Keenetic."
 
 
+class PanelEvent(models.Model):
+    """Owner-visible panel activity. A cleared pending row only retains its deduplication key."""
+    owner = models.ForeignKey(User, on_delete=models.CASCADE)
+    pending = models.OneToOneField("WireGuardPeer", null=True, on_delete=models.CASCADE)
+    state = models.CharField(max_length=64, blank=True)
+    level = models.CharField(max_length=12)
+    text = models.CharField(max_length=800)
+    created_at = models.DateTimeField(default=timezone.now)
+    read = models.BooleanField(default=False)
+
+    class Meta:
+        indexes = [models.Index(fields=["owner", "read", "id"], name="panel_event_inbox")]
+
+
 class RemovalNotice(models.Model):
     """Short-lived owner-only receipt for a completed background deletion."""
     owner = models.ForeignKey(User, on_delete=models.CASCADE)

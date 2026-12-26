@@ -247,7 +247,7 @@ class AutoRCITests(TestCase):
             self.assertEqual(server.destinations[:3], [(self.peer.ip, 443), ("192.168.1.1", 443), (self.peer.ip, 80)])
             self.assertEqual(set(server.destinations[3:]), {("192.168.1.1", 80)})
             self.assertEqual(set(server.slots), {self.peer.ip})
-            self.assertEqual([path for path, _ in server.requests], ["/auth"] * 3 + DIAGNOSTICS)
+            self.assertEqual([path for path, _ in server.requests], ["/auth"] * 3 + DIAGNOSTICS + ["/rci/"])
             self.assertContains(self.client.get(self.path, secure=True), "Открыть Keenetic")
 
     @override_settings(WG_LAN_SLOTS=2)
@@ -511,8 +511,8 @@ class AutoRCITests(TestCase):
             c = Connection.objects.get()
             self.assertEqual((c.endpoint, c.wg_tls_pin, c.status), (f"https://{host}:443", "", "online"))
             self.assertEqual((c.device_model, c.firmware, c.uptime_seconds), ("Hopper (KN-3811)", "5.1.9", 3660))
-            self.assertEqual(server.names, [None, *ALIASES] + [host] * 5)
-            self.assertEqual(server.requests, [(p, host+":443") for p in ["/auth", "/auth", *DIAGNOSTICS]])
+            self.assertEqual(server.names, [None, *ALIASES] + [host] * 6)
+            self.assertEqual(server.requests, [(p, host+":443") for p in ["/auth", "/auth", *DIAGNOSTICS, "/rci/"]])
             self.assertEqual(set(server.destinations), {(self.peer.ip, 443)})
             server.names.clear()
             Connection.objects.update(checked_at=timezone.now() - timedelta(minutes=179))
@@ -525,7 +525,7 @@ class AutoRCITests(TestCase):
             Connection.objects.update(checked_at=timezone.now() - timedelta(minutes=180))
             call_command("wg_check")
             call_command("wg_check")
-            self.assertEqual(server.names, [host] * 5)
+            self.assertEqual(server.names, [host] * 6)
 
     def test_discovered_name_needs_a_trusted_certificate_and_successful_login(self):
         self.create()

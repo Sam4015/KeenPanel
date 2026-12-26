@@ -85,7 +85,7 @@ def password_opener(endpoint, username, password, *, peer_ip=None, pin="", expec
         return opener
 
 
-def connection_opener(connection, *, expected_key=""):
+def connection_opener(connection, *, expected_key="", purpose="Проверка RCI"):
     if not valid_endpoint(connection, urlsplit(connection.endpoint)):
         raise OSError("Invalid RCI endpoint")
     password = decrypt_secret(connection.password.removeprefix("fernet$")) if connection.password else ""
@@ -98,7 +98,11 @@ def connection_opener(connection, *, expected_key=""):
     if connection.auth_method == "token":
         return https_opener(connection.endpoint, connection.username, password, "token", **options)
     if connection.username and password:
-        return password_opener(connection.endpoint, connection.username, password, **options)
+        opener = password_opener(connection.endpoint, connection.username, password, **options)
+        if getattr(opener, "keenetic_login_completed", False) is True:
+            from panel.notifications import login
+            login(connection.router, purpose)
+        return opener
     return https_opener(connection.endpoint, **options)
 
 
@@ -227,7 +231,7 @@ def probe_firmware_update(connection):
         method="POST",
     )
     try:
-        opener = connection_opener(connection)
+        opener = connection_opener(connection, purpose="Проверка обновлений KeeneticOS")
         with opener.open(request, timeout=45) as response:
             data = json.loads(response.read(1024 * 1024))
         if not isinstance(data, dict):
@@ -318,7 +322,7 @@ def request_firmware_update(connection):
         method="POST",
     )
     try:
-        with connection_opener(connection).open(request, timeout=30) as response:
+        with connection_opener(connection, purpose="Установка обновления").open(request, timeout=30) as response:
             if connection.wg_peer_id:
                 return command_accepted(response)
             return 200 <= response.status < 400
@@ -338,7 +342,7 @@ def request_router_reboot(connection):
         method="POST",
     )
     try:
-        with connection_opener(connection).open(request, timeout=15) as response:
+        with connection_opener(connection, purpose="Перезагрузка роутера").open(request, timeout=15) as response:
             if connection.wg_peer_id:
                 return command_accepted(response)
             return 200 <= response.status < 400
@@ -529,7 +533,7 @@ def update_system_diagnostics(connection, data, checked_at):
 
 
 def read_status(connection, *, timeout=15, upgrade=False, manual_https=False, paired_name=None,
-                matches=None, expected_key=""):
+                matches=None, expected_key="", checked_session=None):
     """Read diagnostics with the same login, also for an unsaved access profile."""
     now = timezone.now()
     session = {}
@@ -582,6 +586,8 @@ def read_status(connection, *, timeout=15, upgrade=False, manual_https=False, pa
             connection.device_model = (model or code)[:120]
             update_fields.append("device_model")
         opener = session.get("opener")
+        if checked_session is not None and opener is not None:
+            checked_session["opener"] = opener
         system = probe_system(connection, opener=opener, timeout=timeout)
         if "_error" not in system:
             update_fields.extend(system_fields(connection, system, now))
@@ -615,9 +621,9 @@ def read_status(connection, *, timeout=15, upgrade=False, manual_https=False, pa
     return fields
 
 
-def refresh_connection(connection, *, manual_https=False):
+def refresh_connection(connection, *, manual_https=False, scheduled=False):
     if not connection.wg_peer_id:
-        return _refresh(connection, manual_https)
+        return _refresh(connection, manual_https, scheduled=scheduled)
     try:
         with login_lock(connection.wg_peer_id):
             # A queued job may outlive its profile, a password change or a rekey.
@@ -626,23 +632,27 @@ def refresh_connection(connection, *, manual_https=False):
                     wg_peer__public=connection.wg_peer.public, wg_peer__deleting=False,
                     wg_peer__enabled=True, wg_setup_started=connection.wg_setup_started,
                     wg_retry_at=connection.wg_retry_at,
+                    **({"checked_at": connection.checked_at} if scheduled else {}),
                     endpoint=connection.endpoint, wg_tls_pin=connection.wg_tls_pin,
                     username=connection.username, password=connection.password,
                     auth_method=connection.auth_method).exists():
                 return connection
-            return _refresh(connection, manual_https)
+            return _refresh(connection, manual_https, scheduled=scheduled)
     except LoginBusy:
         return connection
 
 
-def _refresh(connection, manual_https, paired_name=None):
-    was_online = connection.status == Connection.Status.ONLINE
+def _refresh(connection, manual_https, paired_name=None, *, scheduled=False):
+    checked_session = {}
+    previous_status = connection.status
+    was_online = previous_status == Connection.Status.ONLINE
+    previous_endpoint = connection.endpoint
     # Match only during an ordinary refresh of an already working HTTPS
     # tunnel. A first login must never recursively trigger another pairing.
     matches = [] if (was_online and connection.wg_peer_id and not manual_https
                      and connection.endpoint.startswith("https://") and not connection.wg_tls_pin) else None
     fields = read_status(connection, upgrade=True, manual_https=manual_https,
-                         paired_name=paired_name, matches=matches)
+                         paired_name=paired_name, matches=matches, checked_session=checked_session)
     if connection.wg_peer_id:
         # Never overwrite a concurrent change of credentials, endpoint or peer.
         if connection.wg_tls_pin == "pending" and connection.status == "unknown":
@@ -660,6 +670,14 @@ def _refresh(connection, manual_https, paired_name=None):
             for field in ("wg_setup_started", "wg_retry_at", "wg_retries"):
                 if field in fields:
                     setattr(connection, field, fields[field])
+        if updated and (previous_status != connection.status or previous_endpoint != connection.endpoint):
+            from panel.notifications import record
+            name = connection.router.name
+            if connection.status == "online":
+                protocol = "HTTPS" if connection.endpoint.startswith("https://") else "HTTP"
+                record(connection.router.owner_id, "success", f"«{name}» · Вход RCI через WireGuard подтверждён ({protocol}).")
+            elif connection.status == "offline":
+                record(connection.router.owner_id, "warning", f"«{name}» · RCI недоступен. Проверьте карточку клиента.")
         if updated and matches:
             from panel.wg_pairing import finish
             finish(connection, matches[0], _refresh)
@@ -669,6 +687,15 @@ def _refresh(connection, manual_https, paired_name=None):
             pending(connection.wg_peer)
     else:
         connection.save(update_fields=list(fields))
+        updated = True
+    if scheduled and updated and checked_session:
+        from panel.traffic import identity, scheduled_sample
+        opener = checked_session["opener"]
+        if connection.wg_peer_id:
+            from panel.wg_firewall import sync_firewalls
+            sync_firewalls(connection.wg_peer_id, checked_session=(identity(connection), opener))
+        if "interfaces_data" in fields:
+            scheduled_sample(connection, opener)
     return connection
 
 
@@ -689,4 +716,4 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         # wg_check owns the WireGuard schedule, including initial enrollment.
         for connection in Connection.objects.filter(wg_peer__isnull=True).select_related("router").iterator():
-            refresh_connection(connection)
+            refresh_connection(connection, scheduled=True)

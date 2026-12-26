@@ -124,7 +124,7 @@
     const status = panel.querySelector("[data-traffic-status]");
     const rows = Array.from(panel.querySelectorAll(".diagnostic-interface"));
     let open = null, period = 300, bars = false, paused = false, data = null, history = null;
-    let timer, pending, lastHistory = 0, started = Date.now();
+    let timer, pending, started = Date.now();
     const active = () => network.open && !document.hidden && !paused;
     const key = () => open?.dataset.interfaceId || "";
 
@@ -151,6 +151,7 @@
       const measured = samples.reduce((sum,r) => sum+r[2],0);
       info.textContent = measured < period*.97 ?
         "Данные за часть периода. Пропуски не входят в расчёт." : "";
+      if (period >= 86400) info.textContent += " Скорость усреднена между замерами.";
       for (let j=0; j<2; j++) {
         totals[j].textContent = bytes(samples.reduce((sum,r)=>sum+r[j],0));
         totals[2+j].textContent = rate(series.peaks?.[j] ?? Math.max(...samples.map(r=>r[j]*8/r[2])));
@@ -160,7 +161,9 @@
     function draw() {
       if (!data || !network.open) return;
       const fresh = data.online && data.stamp && data.now-data.stamp <= 15;
-      if (paused) status.textContent = "Пауза · " + stamp(data.now,300,true);
+      if (!open) status.textContent = "Выберите интерфейс для измерения скорости";
+      else if (period > 300) status.textContent = "Сохранённая история · фоновый замер каждые 180 мин";
+      else if (paused) status.textContent = "Пауза · " + stamp(data.now,300,true);
       else if (!data.online) status.textContent = "Нет связи с роутером · доступна сохранённая история";
       else if (!fresh) status.textContent = Date.now()-started < 20000 ?
         "Запрашиваем счётчики…" : "Нет свежих данных. Проверьте службу сбора трафика.";
@@ -187,9 +190,9 @@
       pending?.abort();
       if (!active()) return;
       const ctrl = pending = new AbortController();
-      const long = period > 300 && open && (!history || Date.now()-lastHistory > 60000);
+      const long = period > 300 && open;
       const body = new URLSearchParams();
-      if (long) {body.set("interface",key()); body.set("period",period);}
+      if (open) {body.set("interface",key()); body.set("period",period);}
       const csrf = document.querySelector("input[name=csrfmiddlewaretoken]")?.value;
       try {
         const response = await fetch(panel.dataset.trafficUrl, {method:"POST", mode:"same-origin",
@@ -198,14 +201,14 @@
         const result = await response.json();
         if (ctrl.signal.aborted) return;
         data = result;
-        if (long) {history=result.history; lastHistory=Date.now();}
+        if (long) history=result.history;
         draw();
       } catch {
         if (ctrl.signal.aborted) return;
         if (data) {data.online=false;draw();}
-        status.textContent = "Не удалось обновить статистику. Повторим через 5 секунд.";
+        status.textContent = "Не удалось обновить статистику.";
       } finally {
-        if (active() && !ctrl.signal.aborted) timer=setTimeout(poll,5000);
+        if (active() && open && period === 300 && !ctrl.signal.aborted) timer=setTimeout(poll,5000);
       }
     }
 
@@ -225,7 +228,7 @@
         const row = btn.closest(".diagnostic-interface"), same = row===open;
         close();
         if (!same) {
-          open=row; period=300; bars=false;
+          open=row; period=300; bars=false; started=Date.now();
           const box = row.querySelector(".traffic-detail");
           box.append(template.content.cloneNode(true));
           box.hidden=false;

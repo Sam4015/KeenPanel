@@ -7,7 +7,7 @@
     <h1>Удаляем клиента «{{ router.name }}»</h1>
     <p>Доступ к приложениям закрыт. После отзыва правил панель {% if peer.profile_cleanup == "requested" %}проверит профиль на Keenetic и {% endif %}удалит ключ WireGuard с сервера и оставшиеся данные клиента.</p>
     <p role="status">{{ peer.firewall_message }}</p>
-    <small>Повторная проверка каждые две минуты. Можно закрыть страницу.</small>
+    <small>Панель повторит попытку автоматически. При конфликте правил интервал составляет 180 минут. Можно закрыть страницу.</small>
     {% if peer.permits.exists %}
       {% if not peer.enabled %}
         <form method="post" action="{% url 'wg_action' router.pk 'enable' %}">{% csrf_token %}<button class="secondary">Включить туннель для отзыва правил</button></form>

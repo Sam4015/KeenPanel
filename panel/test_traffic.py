@@ -1,16 +1,18 @@
 import io
 import json
+from datetime import timedelta
 from time import time
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 
+from django.core.management import call_command
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from . import traffic
 from .management.commands.check_status import normalize_interfaces
 from .management.commands.collect_traffic import Session, collect
-from .models import Connection, Router, TrafficFrame, TrafficWatch, User, WireGuardLease, WireGuardPeer
+from .models import Connection, PanelEvent, Router, TrafficFrame, TrafficWatch, User, WireGuardLease, WireGuardPeer
 from .secrets import encrypt_secret
 from .test_wg_https import HOST, Keenetic, tls_router
 from .test_wireguard import CONFIG, KEY
@@ -31,6 +33,53 @@ class TrafficTests(TestCase):
             username="admin", password="fernet$" + encrypt_secret("test-password"), status="online",
             checked_at=timezone.now(), interfaces_data=normalize_interfaces(SOURCE))
         self.path = f"/routers/{self.router.pk}/connections/{self.c.pk}/interfaces/traffic/"
+
+    def test_only_live_graph_starts_worker_even_after_restart(self):
+        for data in ({}, {"interface": HOME, "period": 3600}):
+            self.assertEqual(self.client.post(self.path, data, secure=True).status_code, 200)
+        with patch(COMMAND+".background") as job:
+            call_command("collect_traffic", once=True)
+            job.assert_not_called()
+            self.client.post(self.path, {"interface": HOME}, secure=True)
+            call_command("collect_traffic", once=True)
+            job.assert_called_once()
+            TrafficWatch.objects.update(until=int(time()) - 1)
+            call_command("collect_traffic", once=True)
+            job.assert_called_once()
+
+    def test_first_handshake_then_three_hours_one_login_including_acl_and_traffic(self):
+        WireGuardLease.objects.create(router=self.router, ip="10.77.0.2")
+        now = timezone.now()
+        peer = WireGuardPeer.objects.create(router=self.router, public=KEY, registered=True,
+            handshake=now, checked_at=now, firewall_enabled=True)
+        Connection.objects.filter(pk=self.c.pk).update(wg_peer=peer, checked_at=None, wg_setup_started=now,
+                                                       status="unknown", method="vpn")
+        with tls_router(require_sni=True) as server, patch("panel.wg_firewall.reconcile", return_value="OK") as acl:
+            call_command("wg_onboard", once=True)
+            self.assertEqual(self.c.traffic_frames.get().counters, {HOME:[234,123]})
+            self.assertEqual(PanelEvent.objects.filter(level="login").count(), 1)
+            self.assertIsNotNone(acl.call_args.kwargs["opener"])
+            server.requests.clear()
+            for minutes in (10, 15, 179):
+                Connection.objects.update(checked_at=now - timedelta(minutes=minutes))
+                WireGuardPeer.objects.update(firewall_checked_at=now - timedelta(minutes=185))
+                call_command("wg_check")
+                call_command("wg_onboard", once=True)
+                call_command("collect_traffic", once=True)
+            self.assertEqual(server.requests, [])
+            Connection.objects.update(checked_at=now - timedelta(minutes=180))
+            call_command("wg_check")
+            call_command("wg_check")
+            self.assertEqual(acl.call_count, 2)
+            self.assertEqual([p for p, _ in server.requests].count("/auth"), 2)  # challenge + one POST
+            self.assertEqual(PanelEvent.objects.filter(level="login").count(), 2)
+
+    def test_background_rate_is_not_a_live_or_hourly_measurement(self):
+        frames = [(1, {HOME:[1, 2]}), (10901, {HOME:[10901, 21802]})]
+        self.assertFalse(traffic.recent(frames, 10901))
+        self.assertFalse(any(traffic.history(frames, 10901, 3600, HOME)["rows"]))
+        rows = traffic.history(frames, 10901, 86400, HOME)["rows"]
+        self.assertEqual(sum(r[0] for r in rows if r), 10900)
 
     def test_owner_only_and_period_validation(self):
         self.assertEqual(self.client.get(self.path, secure=True).status_code, 405)
@@ -85,7 +134,7 @@ class TrafficTests(TestCase):
         for ts in [3600, 3605, 3900, 7200]:
             traffic.record(self.c, {HOME: [1, 2]}, ts)
         self.assertEqual([f.expires-f.stamp for f in self.c.traffic_frames.order_by("stamp")],
-                         [30*86400+3600, 360, 86400+300, 30*86400+3600])
+                         [30*86400+11400, 360, 86400+300, 30*86400+11400])
 
     def test_batch_is_bounded_and_never_uses_user_supplied_commands(self):
         self.c.interfaces_data += [{"name": "bad;name"}, {"name": "Home 2", "rci_id":"Port0"}]

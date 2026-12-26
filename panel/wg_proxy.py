@@ -105,6 +105,10 @@ def save_session(host_id, values):
     if not ProxyGrant.objects.filter(host_id=host_id, redeemed=True, expires__gt=timezone.now()).update(
             encrypted_session=sealed):
         raise web.HTTPForbidden()
+    from .notifications import login as log_entry
+    grant = ProxyGrant.objects.select_related("app__peer__router").filter(host_id=host_id).first()
+    if grant and grant.app.login_mode == Mode.ROUTER_AUTO:
+        log_entry(grant.app.peer.router, "Открытие веб-интерфейса из панели")
 
 
 class PeerResolver(AbstractResolver):

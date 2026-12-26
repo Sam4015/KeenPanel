@@ -473,7 +473,8 @@ class PeerTests(TestCase):
         with patch("panel.wireguard.reconcile", side_effect=HubError("Сбой хаба")):
             self.client.post(self.path + "delete/", {"confirm": "delete-client"}, secure=True)
         self.assertTrue(WireGuardPeer.objects.get().deleting)
-        self.assertContains(self.client.get("/clients/", secure=True), "Удаление приостановлено")
+        self.assertNotContains(self.client.get("/clients/", secure=True), "Удаление приостановлено")
+        self.assertIn("Удаление приостановлено", self.client.get("/notifications/", secure=True).json()["items"][0]["text"])
         self.assertEqual(self.post("download").status_code, 302)
         call_command("wg_check")
         self.assertFalse(Router.objects.exists())

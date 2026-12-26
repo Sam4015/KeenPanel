@@ -121,7 +121,10 @@ class ProfileRemovalTests(TestCase):
         self.assertEqual(self.hub_calls[-1], [])
         self.assertEqual(RemovalNotice.objects.get().result, outcome)
         page = self.client.get("/clients/", secure=True)
-        self.assertContains(page, outcome.label)
+        self.assertNotContains(page, outcome.label)
+        items = self.client.get("/notifications/", secure=True).json()["items"]
+        self.assertIn(outcome.label, items[0]["text"])
+        self.assertFalse(any(row["url"] for row in items))
         for secret in ("lab-only", KEY, SERVER):
             self.assertNotContains(page, secret)
 
@@ -161,7 +164,8 @@ class ProfileRemovalTests(TestCase):
         self.assertEqual(len(clients.context["clients"]), 4)
         self.assertEqual([chart["total"] for chart in overview.context["charts"]], [4] * 4)
         self.assertEqual(clients.context["inventory_revision"], overview.context["inventory_revision"])
-        self.assertContains(clients, 'data-deleting=', count=1)
+        self.assertNotContains(clients, 'data-deleting=')
+        self.assertEqual(self.client.get("/notifications/", secure=True).json()["items"][0]["url"], self.path)
         self.assertIn("no-store", clients["Cache-Control"])
         self.complete(Result.CONFIRMED)
         self.assertNotContains(self.client.get("/clients/", secure=True), "data-deleting=")
@@ -177,7 +181,7 @@ class ProfileRemovalTests(TestCase):
         self.assertEqual(status.json()["deleting"], [self.router.pk])
         self.assertEqual(status.json()["paused"], [])
         WireGuardPeer.objects.filter(pk=self.peer.pk).update(firewall_checked_at=timezone.now())
-        self.assertContains(self.client.get("/clients/", secure=True), "data-paused")
+        self.assertNotContains(self.client.get("/clients/", secure=True), "data-paused")
         self.assertEqual(self.client.get("/clients/", secure=True, HTTP_ACCEPT="application/json").json()["paused"],
                          [self.router.pk])
         self.complete(Result.CONFIRMED)
@@ -231,6 +235,20 @@ class ProfileRemovalTests(TestCase):
         self.fail_hub = False
         self.complete(Result.PROTECTED)
 
+    def test_rule_conflict_is_reported_without_repeated_logins(self):
+        now = timezone.now()
+        WireGuardPeer.objects.update(deleting=True, firewall_message="Правило или привязка изменены. Проверьте список.",
+                                     firewall_checked_at=now)
+        with patch("panel.wg_firewall.reconcile", side_effect=ValueError) as reconcile:
+            for age in (2, 10, 179):
+                sync_firewalls(due_before=now - timedelta(minutes=180-age))
+            reconcile.assert_not_called()
+            items = self.client.get("/notifications/", secure=True).json()["items"]
+            self.assertEqual(len(items), 1)
+            self.assertIn("180 минут", items[0]["text"])
+            sync_firewalls(due_before=now)
+            reconcile.assert_called_once()
+
     def test_offline_with_rules_preserves_intent_and_retries(self):
         self.permit()
         self.failure = "offline"
@@ -243,24 +261,27 @@ class ProfileRemovalTests(TestCase):
         self.failure = ""
         self.complete(Result.CONFIRMED)
 
-    def test_paused_removal_and_old_warning_are_only_in_history(self):
+    def test_clearing_does_not_repeat_or_interrupt_pending_removal(self):
         self.permit()
         self.failure = "offline"
         self.submit()
         sync_firewalls()
-        receipt = RemovalNotice.objects.create(owner=self.owner, name="Home", result=Result.PROTECTED)
-        fresh = self.client.get("/clients/", secure=True)
-        self.assertGreater(fresh.context["removals"][0].banner_ms, 0)
-        RemovalNotice.objects.filter(pk=receipt.pk).update(created_at=timezone.now() - timedelta(seconds=13))
         page = self.client.get("/clients/", secure=True)
-        before, history = page.content.decode().split("data-removal-history")
-        for text in ("data-paused", Result.PROTECTED.label):
-            self.assertNotIn(text, before)
-            self.assertIn(text, history)
-        self.assertIn(self.path, history)
-        self.assertEqual(page.context["removals"][0].banner_ms, 0)
+        for text in ("data-removal-history", "Удаление клиентов", "Удаление приостановлено"):
+            self.assertNotContains(page, text)
+        events = self.client.get("/notifications/", secure=True).json()
+        self.assertEqual(events["unread"], 1)
+        item = events["items"][0]
+        self.assertIn("приостановлено", item["text"])
+        self.assertEqual(item["url"], self.path)
+        self.client.post("/notifications/", {"action":"clear_all", "last":item["id"]}, secure=True)
+        sync_firewalls()
+        self.assertFalse(self.client.get("/notifications/", secure=True).json()["items"])
         self.assertTrue(self.peer.permits.exists())
-        self.assertTrue(WireGuardPeer.objects.get(pk=self.peer.pk).deleting)
+        self.assertIn(self.device, self.startup)
+        self.failure = ""
+        self.complete(Result.CONFIRMED)
+        self.assertEqual(self.client.get("/notifications/", secure=True).json()["unread"], 1)
 
     def test_lost_reply_and_hub_retry_never_repeat_profile_deletion(self):
         self.failure = "lost"
@@ -302,7 +323,7 @@ class ProfileRemovalTests(TestCase):
         self.assertTrue(result.json()["missing"])
         notice = RemovalNotice.objects.get()
         url = f"/clients/notices/{notice.pk}/dismiss/"
-        self.assertContains(self.client.get("/clients/", secure=True), url)
+        self.assertNotContains(self.client.get("/clients/", secure=True), url)
         self.assertEqual(self.client.get(url, secure=True).status_code, 405)
         self.client.force_login(User.objects.create_user(username="other"))
         self.client.post(url, secure=True)

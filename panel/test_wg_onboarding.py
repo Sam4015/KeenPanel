@@ -24,7 +24,7 @@ class OnboardingTests(TestCase):
         self.enterContext(override_settings(KEEN_WG_LOCK=Path(folder) / "lock"))
         self.hub = self.enterContext(patch("panel.wireguard.reconcile", side_effect=lambda peers: {
             "public": SERVER, "stats": {p.public: (0, 0, 0) for p in peers}}))
-        self.firewall = self.enterContext(patch("panel.management.commands.wg_onboard.sync_firewalls"))
+        self.firewall = self.enterContext(patch("panel.wg_firewall.sync_firewalls"))
         self.client.force_login(User.objects.create_user(username="owner"))
         self.form = dict(via="wg", name="Офис", wg_start="managed", wg_http="on",
                          wg_username="admin", wg_password="test-password")

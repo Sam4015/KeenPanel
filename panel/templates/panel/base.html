@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Панель{% endblock %} · Keenetic</title>
-  <link rel="stylesheet" href="{% static 'panel/app.css' %}?v=wireguard-client-ui-14">
+  <link rel="stylesheet" href="{% static 'panel/app.css' %}?v=wireguard-client-ui-15">
   {% block styles %}{% endblock %}
   <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'light'}catch(e){}</script>
 </head>
@@ -20,7 +20,7 @@
   </aside>
   <div class="workspace">
     <header class="topbar"><div class="breadcrumb"><a href="{% url 'overview' %}">Сеть</a> <span>/</span> <b>{% block crumb %}Панель управления{% endblock %}</b></div>
-      <div class="row">{% if request.is_secure %}<span class="badge online"><i></i>HTTPS</span>{% endif %}<button class="square" id="theme-toggle" aria-label="Сменить тему"><svg><use href="#i-theme"/></svg></button></div>
+      <div class="row">{% if request.is_secure %}<span class="badge online"><i></i>HTTPS</span>{% endif %}{% if not user.must_change_password %}{% include "panel/notifications.html" %}{% endif %}<button class="square" id="theme-toggle" aria-label="Сменить тему"><svg><use href="#i-theme"/></svg></button></div>
     </header>
 {% endif %}
 <main data-clients-url="{% url 'clients' %}" class="{% if user.is_authenticated %}shell{% else %}login-shell{% endif %}">
@@ -33,5 +33,5 @@
 </div>
 {% include "panel/create_dialog.html" with form=client_create_form %}
 {% endif %}
-<script src="{% static 'panel/app.js' %}?v=firmware-status-20261212-v8-client-ui-19" defer></script>
+<script src="{% static 'panel/app.js' %}?v=firmware-status-20261212-v8-client-ui-20" defer></script>
 </body></html>

@@ -317,36 +317,6 @@ document.querySelectorAll("[data-dismiss]").forEach(button => {
   button.addEventListener("click", () => button.closest("dialog").close());
 });
 document.querySelectorAll(".client-removed").forEach(note => setTimeout(() => note.remove(), 5000));
-document.querySelectorAll("[data-dismiss-removal]").forEach(form => {
-  const note = form.closest(".removal-receipt");
-  const success = note.classList.contains("success");
-  const dismiss = async () => {
-    if (!note.isConnected) return;
-    if (success) note.remove();
-    try {
-      const result = await fetch(form.action, {method: "POST", body: new FormData(form),
-        credentials: "same-origin", mode: "same-origin", redirect: "error", headers: {Accept: "application/json"}});
-      if (result.ok && (await result.json()).dismissed) note.remove();
-    } catch { /* Leave unacknowledged warnings visible. */ }
-  };
-  form.addEventListener("submit", event => { event.preventDefault(); dismiss(); });
-  if (success) {
-    setTimeout(dismiss, Number(note.dataset.bannerMs));
-  } else {
-    // Preserve unconfirmed router cleanup for inspection, even after the banner disappears.
-    const historyList = document.querySelector("[data-removal-history]");
-    const archive = () => {
-      if (!note.isConnected || historyList.contains(note)) return;
-      if (note.matches(":focus-within")) {
-        note.addEventListener("focusout", () => setTimeout(archive, 0), {once: true});
-        return;
-      }
-      historyList.append(note);
-    };
-    setTimeout(archive, Number(note.dataset.bannerMs));
-    setTimeout(() => note.remove(), Number(note.dataset.remainingMs));
-  }
-});
 
 const inventory = document.querySelector("[data-inventory]");
 const deleting = [...document.querySelectorAll("[data-deleting]")];
@@ -676,3 +646,137 @@ document.querySelectorAll("[data-app-status-url]").forEach(card => {
   window.addEventListener("pageshow", event => { if (event.persisted) refresh(); });
   timer = setTimeout(refresh, 1500);
 });
+
+
+// Activity belongs to the signed-in account. Keep device names out of browser storage.
+const bell = document.querySelector("[data-bell]");
+if (bell) {
+  const box = document.getElementById("events");
+  const find = name => box.querySelector("[data-" + name + "]");
+  const count = bell.querySelector("[data-count]");
+  const feed = find("feed"), status = find("feed-status"), more = find("older");
+  const readAll = find("read-all"), clear = find("clear-all"), confirm = box.querySelector(".event-clear");
+  const kinds = {login:"Вход", success:"Готово", info:"Событие", warning:"Требует внимания", error:"Ошибка"};
+  let busy = false, last = 0, unread = 0, revision = 0, logins = false;
+  function switchTab(value) {
+    if (busy) return;
+    logins = value;
+    last = 0;
+    confirmation(false);
+    feed.replaceChildren();
+    more.hidden = true;
+    find("events-tab").setAttribute("aria-pressed", String(!value));
+    find("logins-tab").setAttribute("aria-pressed", String(value));
+    readAll.hidden = value;
+    box.querySelector(".event-caption").hidden = !value;
+    update();
+  }
+  find("events-tab").onclick = () => switchTab(false);
+  find("logins-tab").onclick = () => switchTab(true);
+  function badge(n) {
+    unread = n;
+    count.hidden = !n;
+    count.textContent = n > 99 ? "99+" : String(n);
+    bell.setAttribute("aria-label", n ? "Непрочитанных уведомлений — " + n : "Уведомления");
+  }
+  function node(tag, value) {
+    const element = document.createElement(tag);
+    if (value) element.textContent = value;
+    return element;
+  }
+  function row(item) {
+    const li = node("li"), body = node("div"), head = node("div");
+    li.dataset.id = item.id;
+    li.className = "event " + item.level + (item.read ? "" : " fresh");
+    const symbol = node("span", {login:"↗", success:"✓", info:"i", warning:"!", error:"!"}[item.level]);
+    symbol.setAttribute("aria-hidden", "true");
+    head.append(node("strong", kinds[item.level]), node("time", item.date));
+    body.append(head, node("p", item.text));
+    if (item.url) {
+      const link = node("a", "Подробности");
+      link.href = item.url;
+      body.append(link);
+    }
+    li.append(symbol, body);
+    if (!item.read) {
+      const mark = node("button", "✓");
+      mark.className = "square";
+      mark.title = "Прочитать";
+      mark.setAttribute("aria-label", "Прочитать уведомление от " + item.date);
+      mark.onclick = () => update("read", item.id, li);
+      li.append(mark);
+    }
+    return li;
+  }
+  function confirmation(show) {
+    confirm.hidden = !show;
+    clear.parentElement.hidden = show;
+    if (show) find("cancel-clear").focus();
+  }
+  async function update(action = "", id = last, item = null) {
+    if (busy) return;
+    busy = true;
+    const turn = ++revision;
+    const url = new URL(box.dataset.url, location.href);
+    if (logins) url.searchParams.set("logins","1");
+    const options = {credentials:"same-origin", mode:"same-origin", redirect:"error", cache:"no-store",
+                     signal:AbortSignal.timeout(10000)};
+    if (action === "more") url.searchParams.set("before", feed.lastElementChild.dataset.id);
+    else if (action) {
+      options.method = "POST";
+      options.body = new URLSearchParams({action, last:String(id),
+        csrfmiddlewaretoken:box.querySelector("[name=csrfmiddlewaretoken]").value});
+    }
+    status.textContent = feed.childElementCount ? "" : "Загрузка…";
+    readAll.disabled = clear.disabled = more.disabled = true;
+    try {
+      const result = await fetch(url, options);
+      if (!result.ok) throw Error();
+      const data = await result.json();
+      if (turn !== revision) return;
+      badge(data.unread);
+      if (item) {
+        item.classList.remove("fresh");
+        item.querySelector("button")?.remove();
+      } else {
+        if (action !== "more") {
+          feed.replaceChildren();
+          last = data.items[0]?.id || 0;
+          feed.parentElement.scrollTop = 0;
+        }
+        feed.append(...data.items.map(row));
+        more.hidden = !data.more;
+      }
+      status.textContent = feed.childElementCount ? "" : (logins ? "Входов пока нет" : "Событий пока нет");
+      confirmation(false);
+    } catch {
+      status.textContent = "Не удалось обновить журнал. Откройте его повторно.";
+    } finally {
+      busy = false;
+      readAll.disabled = !unread || !last;
+      clear.disabled = !last;
+      more.disabled = false;
+    }
+  }
+  async function poll() {
+    if (document.hidden || busy || box.open) return;
+    const turn = ++revision;
+    try {
+      const response = await fetch(box.dataset.url + "?count=1", {cache:"no-store", mode:"same-origin",
+        redirect:"error", signal:AbortSignal.timeout(8000)});
+      if (response.ok) {
+        const data = await response.json();
+        if (revision === turn) badge(data.unread);
+      }
+    } catch { /* Keep the last confirmed count until the next successful poll. */ }
+  }
+  bell.onclick = () => { box.showModal(); switchTab(false); };
+  clear.onclick = () => confirmation(true);
+  find("cancel-clear").onclick = () => { confirmation(false); clear.focus(); };
+  find("confirm-clear").onclick = () => update("clear_all");
+  more.onclick = () => update("more");
+  readAll.onclick = () => update("read_all");
+  document.addEventListener("visibilitychange", poll);
+  window.addEventListener("pageshow", e => { if (e.persisted) poll(); });
+  setInterval(poll, 30000);
+}

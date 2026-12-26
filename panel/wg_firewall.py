@@ -4,6 +4,7 @@ import socket
 from contextlib import contextmanager
 from ipaddress import IPv4Address
 
+from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -31,14 +32,14 @@ def pending(peer):
             firewall_checked_at=None, firewall_message="Изменения ожидают фоновой проверки.")
 
 
-def reconcile(peer):
+def reconcile(peer, *, opener=None):
     if not (peer.wan_guard and peer.firewall_enabled and not peer.deleting):
-        return reconcile_apps(peer)
+        return reconcile_apps(peer, opener=opener)
     if (peer.tunnel[0] != "online" or not hasattr(peer, "rci") or peer.rci.status != "online"
             or peer.rci.wg_tls_pin == "pending"):
-        return "WAN IPv4 · Ожидается вход через WireGuard. " + reconcile_apps(peer)
+        return "WAN IPv4 · Ожидается вход через WireGuard. " + reconcile_apps(peer, opener=opener)
 
-    api = RouterACL(peer)
+    api = RouterACL(peer, opener=opener)
     apps = reconcile_apps(peer, api)
     try:
         wan = protect(api)
@@ -49,7 +50,7 @@ def reconcile(peer):
     return f"WAN IPv4 · {wan} {apps}"
 
 
-def reconcile_apps(peer, api=None):
+def reconcile_apps(peer, api=None, *, opener=None):
     if not peer.deleting and peer.firewall_enabled and not hasattr(peer, "rci") and not peer.permits.exists():
         return "Настройте RCI через WireGuard."
     desired = set(peer.apps.values_list("lan_ip", "port")) if peer.firewall_enabled and not peer.deleting else set()
@@ -62,7 +63,7 @@ def reconcile_apps(peer, api=None):
     if hasattr(peer, "rci") and peer.rci.wg_tls_pin == "pending":
         return "Ожидаем первого подключения к Keenetic по HTTPS через WireGuard."
     source = str(network()[1])
-    api = api or RouterACL(peer)
+    api = api or RouterACL(peer, opener=opener)
     # Revocations precede new access. Never silently migrate to a different
     # source or tunnel. One tuple can be shared by HTTP and HTTPS.
     for key in sorted(managed.keys() - desired):
@@ -109,7 +110,7 @@ def _revocation_due(peer):
     return any(key not in desired for key in permissions.values_list("destination", "port"))
 
 
-def sync_firewalls(peer_id=None, *, due_before=None):
+def sync_firewalls(peer_id=None, *, due_before=None, queue_only=False, checked_session=None):
     ids = WireGuardPeer.objects.filter(
         Q(deleting=True) | Q(firewall_enabled=True) | Q(permits__isnull=False)).distinct()
     if peer_id is not None:
@@ -120,15 +121,28 @@ def sync_firewalls(peer_id=None, *, due_before=None):
                 peer = WireGuardPeer.objects.select_related("router__wireguardlease", "rci").filter(pk=pk).first()
                 if not peer:
                     continue
-                if (due_before and peer.firewall_checked_at and peer.firewall_checked_at > due_before
-                        and not _revocation_due(peer)):
-                    continue
+                opener = None
+                if checked_session is not None:
+                    from .traffic import identity
+                    signature, opener = checked_session
+                    if peer.deleting or not hasattr(peer, "rci") or signature != identity(peer.rci):
+                        continue
+                elif due_before and peer.firewall_checked_at:
+                    conflict = peer.firewall_message.startswith("Правило или привязка изменены.")
+                    if peer.deleting and conflict and peer.firewall_checked_at > due_before:
+                        from .notifications import progress
+                        progress(peer, peer.firewall_message)
+                        continue
+                    if not _revocation_due(peer):
+                        # For enrolled peers the RCI worker reconciles with the same cookies.
+                        if peer.firewall_checked_at > due_before or (queue_only and peer.handshake and hasattr(peer, "rci")):
+                            continue
                 try:
                     if peer.deleting and peer.firewall_enabled:
                         # An in-flight setup must never reactivate a pending deletion.
                         WireGuardPeer.objects.filter(pk=pk).update(firewall_enabled=False)
                         peer.firewall_enabled = False
-                    message = reconcile(peer)
+                    message = reconcile(peer, opener=opener) if opener is not None else reconcile(peer)
                     if peer.deleting:
                         # Keep the RCI route until every owned binding and ACL
                         # has been read back as absent. Commit hub and DB together.
@@ -140,7 +154,11 @@ def sync_firewalls(peer_id=None, *, due_before=None):
                 except Exception:
                     # Do not log tokens, router responses, key material or credentials.
                     message = "Сверка не завершена. Проверьте RCI, доступ и адрес приложения."
-                WireGuardPeer.objects.filter(pk=pk).update(
-                    firewall_checked_at=timezone.now(), firewall_message=message[:500])
+                with transaction.atomic():
+                    updated = WireGuardPeer.objects.filter(pk=pk, deleting=peer.deleting).update(
+                        firewall_checked_at=timezone.now(), firewall_message=message[:500])
+                    if updated and peer.deleting:
+                        from .notifications import progress
+                        progress(peer, message[:500])
         except FirewallError:
             continue

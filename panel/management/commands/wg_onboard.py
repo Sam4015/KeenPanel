@@ -8,7 +8,6 @@ from django.db.models import Q
 from django.utils import timezone
 
 from panel.models import Connection
-from panel.wg_firewall import sync_firewalls
 from panel.wireguard import HubError, synchronize
 from .check_status import refresh_connection
 
@@ -31,9 +30,7 @@ def tick():
         if c.wg_peer.tunnel[0] != "online":
             continue
         try:
-            refresh_connection(c)
-            if c.status == "online" and c.wg_peer.firewall_enabled:
-                sync_firewalls(c.wg_peer_id, due_before=now)
+            refresh_connection(c, scheduled=True)
         except Exception as error:
             logger.warning("Initial check %s failed (%s)", c.pk, type(error).__name__)
             # Do not keep attempting a login every three seconds after an

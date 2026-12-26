@@ -115,28 +115,32 @@ class Snapshot:
         else:
             valid = permit.device == self.device and re.fullmatch(r"KPW[0-9A-F]{12}", label)
         if not valid or not 1 <= permit.port <= 65535:
-            raise FirewallError(CONFLICT)
+            raise FirewallError("Правило или привязка изменены. Не совпадают интерфейс, метка или порт.")
         rows = [r for r in self.rows if r["acl"].upper() == label]
         links = [(key, v) for key, values in self.groups.items() for v in values if v.upper() == label]
         if not rows and not links:
             return "", False
-        if (len(rows) != 1 or rows[0]["acl"] != label or rows[0].get("description")
-                or not exact(rows[0], ANY if deny else permit.source, permit.destination, permit.port, deny=deny)
-                or (links and links != [((permit.device, "in"), label)])):
-            raise FirewallError(CONFLICT)
+        if len(rows) != 1 or rows[0]["acl"] != label:
+            raise FirewallError("Правило или привязка изменены. Список правил содержит другие записи.")
+        if rows[0].get("description") or not exact(
+                rows[0], ANY if deny else permit.source, permit.destination, permit.port, deny=deny):
+            raise FirewallError(f"Правило или привязка изменены. Проверьте параметры правила TCP {permit.port}.")
+        if links and links != [((permit.device, "in"), label)]:
+            raise FirewallError(f"Правило или привязка изменены. Проверьте привязку TCP {permit.port} к интерфейсу.")
         digest = hashlib.sha256(json.dumps(rows[0], sort_keys=True).encode()).hexdigest()
         if permit.fingerprint and digest != permit.fingerprint:
-            raise FirewallError(CONFLICT)
+            raise FirewallError(f"Правило или привязка изменены. Изменился отпечаток правила TCP {permit.port}.")
         return digest, bool(links)
 
 
 class RouterACL:
-    def __init__(self, peer):
+    def __init__(self, peer, *, opener=None):
         url = router_endpoint(peer)
         if not url or (url.scheme == "http" and not peer.firewall_http):
             raise FirewallError("Настройте HTTPS RCI или подтвердите HTTP внутри WireGuard.")
         self.base = peer.rci.endpoint + "/rci/"
-        self.opener = connection_opener(peer.rci)
+        self.opener = opener or connection_opener(peer.rci, purpose=(
+            "Отзыв правил при удалении" if peer.deleting else "Сверка правил межсетевого экрана"))
         records = _interface_records(self.request("show/interface"))
         devices = [r.get("id") or r.get("interface-name") for r in records if r.get("address") == peer.ip]
         if len(devices) != 1 or not re.fullmatch(r"Wireguard[0-9]{1,5}", devices[0] or "", re.I | re.ASCII):

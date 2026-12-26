@@ -1,6 +1,5 @@
 from collections import Counter
 from hashlib import sha256
-from datetime import timedelta
 import json
 from urllib.parse import urlsplit
 
@@ -10,7 +9,7 @@ from . import traffic, wg_firewall, wg_health, wg_setup, wg_views, wireguard
 from .wg_transport import router_lan
 from .client_summary import client_summary, connection_state, https_origin, latest
 
-from django.contrib import messages
+from . import notifications as messages
 from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
@@ -186,19 +185,8 @@ def clients(request):
         client_panels.setdefault(panel.router_id, []).append(panel)
 
     clients = [client_summary(router, client_panels.get(router.pk, [])) for router in routers]
-    now = timezone.now()
-    receipts = list(RemovalNotice.objects.filter(
-        owner=request.user, created_at__gte=now - timedelta(minutes=15)).order_by("-pk"))
-    for notice in receipts:
-        # A reload or a second deletion must not restart the banner timer.
-        age_ms = max(0, int((now - notice.created_at).total_seconds() * 1000))
-        duration = 5000 if notice.result == RemovalResult.CONFIRMED else 12000
-        notice.banner_ms = max(0, duration - age_ms)
-        notice.remaining_ms = max(0, 900000 - age_ms)
     return render(request, "panel/clients.html", {
         "inventory_revision": inventory_revision(r.pk for r in routers),
-        "pending_removals": deleting.select_related("router"),
-        "removals": receipts,
         "clients": clients, "update_count": sum(bool(item["updates"]) for item in clients),
     })
 
@@ -277,6 +265,7 @@ def router_delete(request, pk):
     with transaction.atomic():
         peer = WireGuardPeer.objects.filter(router=router).first()
         if peer is None:
+            messages.record(request.user.pk, "success", f"Клиент «{router.name}» удалён.")
             wireguard.release_client(router)
         else:
             if request.POST.get("confirm") != "delete-client":
@@ -291,6 +280,7 @@ def router_delete(request, pk):
                 keep_certificate=request.POST.get("keep_certificate") == "yes",
                 deleting=True, firewall_enabled=False, firewall_checked_at=None,
                 firewall_message="Проверяем отзыв правил и отключение от хаба.")
+            messages.progress(peer)
             # Invalidate proxy grants immediately, even when the router is offline.
             peer.apps.all().delete()
             router.connections.filter(wg_peer__isnull=True).delete()
@@ -414,6 +404,7 @@ def router_add(request):
             router.save()
         try:
             wireguard.synchronize(router, "create", **wg_setup.creation_options(request.POST, new_client=True, login=login, local=local))
+            messages.record(request.user.pk, "info", f"Клиент «{router.name}» добавлен. Конфигурация WireGuard готова.")
             wg_setup.schedule_download(request, router)
         except wireguard.HubError as exc:
             if legacy:
@@ -856,12 +847,15 @@ def settings_view(request):
     if settings.WG_ENDPOINT:
         try:
             context["wg_capacity"] = wireguard.capacity()
+            context["cleanup_tasks"] = WireGuardPeer.objects.filter(
+                router__owner=request.user, deleting=True).select_related("router")
         except wireguard.HubError as exc:
             context["wg_capacity_error"] = str(exc)
     return render(request, "panel/settings.html", context)
 
 
 urlpatterns = [
+    path("notifications/", must_rotate(messages.center), name="notifications"),
     path("routers/<int:pk>/wg/access/", must_rotate(wg_views.access), name="wg_access"),
     path("routers/<int:pk>/wg/rci/", must_rotate(wg_views.rci), name="wg_rci"),
     path("routers/<int:pk>/wg/apps/status/", must_rotate(wg_views.app_statuses), name="wg_app_statuses"),

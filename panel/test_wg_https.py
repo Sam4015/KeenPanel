@@ -83,6 +83,11 @@ class Keenetic(BaseHTTPRequestHandler):
     def do_POST(self):
         self.server.requests.append((self.path, self.headers["Host"]))
         body = self.rfile.read(int(self.headers["Content-Length"]))
+        if self.path == "/rci/" and self.headers.get("Cookie") == "sid=ok":
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'[{"rxbytes":234,"txbytes":123}]')
+            return
         expected = getattr(self.server, "expected_login", None)
         if expected and json.loads(body) != expected:
             self.send_response(401)

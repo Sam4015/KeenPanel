@@ -83,7 +83,7 @@ class DiscoveryTests(TestCase):
             self.assertEqual(set(http.destinations), {(self.ip, 80)})
             self.assertEqual(set(tls.destinations), {(self.ip, 443)})
             self.assertEqual([p for p, _ in tls.requests], [
-                "/auth", "/auth", "/rci/show/version", "/rci/show/system", "/rci/show/interface"])
+                "/auth", "/auth", "/rci/show/version", "/rci/show/system", "/rci/show/interface", "/rci/"])
             self.target.refresh_from_db()
             self.assertEqual((self.target.status, self.target.endpoint), ("online", self.origin))
             self.assertFalse(self.target.wg_peer.firewall_http)

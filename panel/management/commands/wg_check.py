@@ -27,9 +27,9 @@ class Command(BaseCommand):
         try:
             for connection in initial:
                 if connection.wg_tls_pin != "pending" or connection.wg_peer.tunnel[0] == "online":
-                    refresh_connection(connection)
+                    refresh_connection(connection, scheduled=True)
         finally:
-            sync_firewalls(due_before=cutoff)
+            sync_firewalls(due_before=cutoff, queue_only=True)
             refresh_apps()
         for connection in profiles.exclude(wg_tls_pin="pending").filter(checked_at__isnull=False):
-            refresh_connection(connection)
+            refresh_connection(connection, scheduled=True)

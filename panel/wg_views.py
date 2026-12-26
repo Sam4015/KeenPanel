@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 from cryptography.fernet import InvalidToken
 from django import forms
 from django.conf import settings
-from django.contrib import messages
+from . import notifications as messages
 from django.db import IntegrityError, transaction
 from django.http import HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render

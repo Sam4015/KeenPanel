@@ -1,5 +1,6 @@
 """Read-only traffic samples. The browser never supplies an RCI command or destination."""
 import json
+import logging
 import re
 from time import time
 from urllib.parse import urlsplit
@@ -24,6 +25,25 @@ LIMIT = 1024 * 1024
 def interface_map(c):
     return {f"{item.get('type') or 'Другие'}::{item['name']}": item
             for item in c.interface_items if item.get("name")}
+
+
+def identity(c):
+    peer = c.wg_peer
+    return (c.pk, c.router_id, c.wg_peer_id, c.endpoint, c.username, c.password, c.auth_method, c.wg_tls_pin,
+            peer.ip if peer else None, peer.public if peer else None)
+
+
+def scheduled_sample(c, opener):
+    """Reuse the successful status check. Never initiate or retry a login here."""
+    try:
+        if not available(c):
+            return
+        values = sample(c, opener)
+        current = Connection.objects.select_related("wg_peer__router__wireguardlease").filter(pk=c.pk).first()
+        if current and available(current) and identity(current) == identity(c):
+            record(current, values, int(time()))
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Scheduled sample failed for %s (%s)", c.pk, type(exc).__name__)
 
 
 def available(c):
@@ -89,7 +109,7 @@ def record(c, values, now):
     if last is None or now // IDLE != last // IDLE:
         ttl = DAY + IDLE
     if last is None or now // 3600 != last // 3600:
-        ttl = 30 * DAY + 3600
+        ttl = 30 * DAY + margin(30 * DAY)
     TrafficFrame.objects.create(connection=c, stamp=now, expires=now + ttl, counters=values)
 
 
@@ -113,6 +133,11 @@ def recent(frames, now):
     return series
 
 
+def margin(period):
+    # A three-hour check can land on the following two-minute scheduler tick.
+    return 3 * 3600 + 600 if period >= DAY else 420
+
+
 def history(frames, now, period, key):
     # Integrate each observation over its actual time range. Missing buckets
     # stay null; coverage prevents a short sample being treated as an entire day.
@@ -120,10 +145,8 @@ def history(frames, now, period, key):
     start = now - period
     rows = [None] * (period // width)
     peaks = [0, 0]
-    for name, a, b, rx, tx in differences(frames, 4200 if period > DAY else 420):
+    for name, a, b, rx, tx in differences(frames, margin(period)):
         if key != name or b <= start or a >= now:
-            continue
-        if b - a > 420 and a >= now - DAY:
             continue
         for j, value in enumerate((rx, tx)):
             peaks[j] = max(peaks[j], round(value * 8 / (b - a)))
@@ -155,7 +178,7 @@ def read(request, pk, connection_pk):
         return HttpResponseBadRequest()
     now = int(time())
     online = available(c)
-    if online:
+    if online and key and period == 300:
         watch, created = TrafficWatch.objects.get_or_create(connection=c, defaults={"until": now + 20})
         if not created and watch.until <= now + 10:
             TrafficWatch.objects.filter(pk=c.pk, until=watch.until).update(until=now + 20)
@@ -165,6 +188,5 @@ def read(request, pk, connection_pk):
     payload = {"now": now, "online": online, "stamp": last,
                "known": list(samples), "live": recent(frames, now)}
     if period != 300:
-        margin = 4200 if period > DAY else 420
-        payload["history"] = history(list(qs.filter(stamp__gte=now - period - margin)), now, period, key)
+        payload["history"] = history(list(qs.filter(stamp__gte=now - period - margin(period))), now, period, key)
     return JsonResponse(payload)

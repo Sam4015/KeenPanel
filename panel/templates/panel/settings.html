@@ -14,6 +14,9 @@
         <div><small>За клиентами</small><strong>{{ wg_capacity.attached }}</strong></div>
         <div><small>В резерве</small><strong>{{ wg_capacity.reserved }}</strong></div>
       </div>
+      {% for task in cleanup_tasks %}
+        <p><a href="{% url 'router' task.router_id %}">{{ task.router.name }} · Проверить отзыв доступа</a></p>
+      {% endfor %}
       {% if wg_capacity.minutes %}
         <small>Ближайшее освобождение места через {{ wg_capacity.minutes }} мин.</small>
       {% elif wg_capacity.waiting %}

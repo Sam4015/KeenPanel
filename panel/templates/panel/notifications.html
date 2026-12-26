@@ -1,0 +1,30 @@
+<button type="button" class="square event-bell" aria-label="Уведомления" aria-haspopup="dialog" aria-controls="events" data-bell>
+  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 5-2.8 6-2.8 8H21c0-2-3-3-3-8ZM10 20a2.3 2.3 0 0 0 4 0M12 2v1"/></svg>
+  <span data-count aria-live="polite"{% if not event_count %} hidden{% endif %}>{% if event_count > 99 %}99+{% else %}{{ event_count }}{% endif %}</span>
+</button>
+<dialog id="events" data-url="{% url 'notifications' %}" aria-labelledby="events-title">
+  {% csrf_token %}
+  <div class="between">
+    <h2 id="events-title">Уведомления</h2>
+    <button type="button" class="square" data-dismiss aria-label="Закрыть уведомления" autofocus><svg><use href="#i-close"/></svg></button>
+  </div>
+  <div class="event-tabs">
+    <button type="button" data-events-tab aria-pressed="true">События</button>
+    <button type="button" data-logins-tab aria-pressed="false">Входы в роутеры</button>
+  </div>
+  <div class="event-actions">
+    <button type="button" data-read-all disabled>Прочитать все</button>
+    <button type="button" data-clear-all disabled>Очистить все</button>
+  </div>
+  <div class="event-clear" hidden>
+    <strong>Очистить эту вкладку?</strong>
+    <small>Задачи панели продолжат выполняться. Восстановить записи нельзя.</small>
+    <div class="row"><button class="secondary" data-cancel-clear>Отмена</button><button class="danger-button" data-confirm-clear>Очистить все</button></div>
+  </div>
+  <small class="event-caption" hidden>Новые сеансы через панель · Московское время</small>
+  <div role="status" data-feed-status></div>
+  <div class="event-scroll">
+    <ul data-feed></ul>
+    <button class="secondary wide" data-older hidden>Показать ещё</button>
+  </div>
+</dialog>
