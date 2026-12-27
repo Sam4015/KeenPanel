@@ -53,7 +53,7 @@ class DiscoveryTests(TestCase):
         Connection.objects.filter(pk=self.target.pk).update(
             status="unknown", diagnostic_message="", checked_at=None, wg_setup_started=timezone.now())
 
-    def redirect_server(self, redirect_path, location):
+    def redirect_server(self, redirect_path=None, location=None, *, metadata=None):
         get = Keenetic.do_GET
         self.anonymous = []
 
@@ -61,6 +61,11 @@ class DiscoveryTests(TestCase):
             if not handler.server.plain:
                 return get(handler)
             self.anonymous.append((handler.path, handler.headers))
+            if handler.path == "/rci/show/acme" and metadata is not None:
+                handler.send_response(200)
+                handler.end_headers()
+                handler.wfile.write(metadata)
+                return
             if handler.path == redirect_path:
                 handler.send_response(302)
                 handler.send_header("Location", location)
@@ -102,11 +107,56 @@ class DiscoveryTests(TestCase):
         self.first_contact()
         with router_pair() as (_, tls), self.redirect_server(None, None):
             tick()
-            self.assertEqual([p for p, _ in self.anonymous], ["/auth", "/"])
+            self.assertEqual([p for p, _ in self.anonymous], ["/auth", "/", "/rci/show/acme"])
             self.assertFalse(tls.requests)
         self.target.refresh_from_db()
         self.assertEqual(self.target.diagnostic_message, SNI_HTTP_DENIED)
         self.assertEqual((self.target.status, self.target.wg_tls_pin), ("offline", "pending"))
+
+    def test_public_acme_after_policy_denial_uses_only_https_for_login(self):
+        self.first_contact()
+        data = {"default-domain": NAME, "default-domain-certificate-valid": True,
+                "ndns-domain-error": False, "acme-account": "private"}
+        with router_pair() as (http, tls), self.redirect_server(metadata=json.dumps(data).encode()):
+            tick()
+            self.assertEqual([p for p, _ in self.anonymous], ["/auth", "/", "/rci/show/acme"])
+            for _, headers in self.anonymous:
+                self.assertEqual(headers["Host"], self.ip + ":80")
+                for name in ("Authorization", "X-NDMA-TKN", "Cookie"):
+                    self.assertNotIn(name, headers)
+            self.assertFalse(http.requests)  # No POST on the plain listener.
+            self.assertEqual(set(http.destinations), {(self.ip, 80)})
+            self.assertEqual(set(tls.destinations), {(self.ip, 443)})
+            self.assertEqual({host for _, host in tls.requests}, {NAME + ":443"})
+            self.assertEqual(sum(p == "/auth" for p, _ in tls.requests), 2)
+            self.target.refresh_from_db()
+            self.assertEqual((self.target.status, self.target.endpoint), ("online", self.origin))
+            self.assertFalse(self.target.wg_peer.firewall_http)
+            self.assertTrue(self.target.wg_quick_login)
+            self.assertNotIn("private", self.target.diagnostic_message)
+            http.destinations.clear()
+            tls.requests.clear()
+            refresh_connection(self.target)
+            self.assertTrue(tls.requests)
+            self.assertFalse(http.destinations)
+
+    def test_public_acme_unusable_or_unverified_never_sends_login(self):
+        metadata = {"default-domain": NAME, "default-domain-certificate-valid": True}
+        for payload in [b"{}", b"not-json", b" " * 16384 + json.dumps(metadata).encode(),
+                        json.dumps({**metadata, "default-domain-certificate-valid": False}).encode(),
+                        json.dumps({**metadata, "default-domain": NAME + ".invalid"}).encode()]:
+            with self.subTest(payload=payload[:25]), router_pair() as (http, tls), self.redirect_server(metadata=payload):
+                refresh_connection(self.target)
+                self.assertEqual([p for p, _ in self.anonymous], ["/auth", "/", "/rci/show/acme"])
+                self.assertEqual(self.target.diagnostic_message, SNI_HTTP_DENIED)
+                self.assertFalse(http.requests or tls.requests)
+                self.assertEqual(self.target.wg_tls_pin, "pending")
+        with router_pair() as (http, tls), self.redirect_server(metadata=json.dumps(metadata).encode()), patch(
+                "panel.wg_transport.ssl.create_default_context", return_value=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)):
+            refresh_connection(self.target)
+            self.assertEqual(tls.names[-1], NAME)
+            self.assertFalse(http.requests or tls.requests)
+            self.assertEqual(self.target.wg_tls_pin, "pending")
 
     def test_auth_redirect_no_follow_and_untrusted_certificate_no_login(self):
         self.first_contact()

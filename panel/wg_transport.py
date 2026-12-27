@@ -234,6 +234,16 @@ def acme_name(data, *, allow_ndns=False):
         return name.lower()
 
 
+def public_acme(opener, origin):
+    """Read only anonymous, bounded ACME metadata. A name is never a dial address."""
+    with opener.open(origin + "/rci/show/acme", timeout=2) as response:
+        if response.status != 200:
+            return
+        payload = response.read(16385)
+    if len(payload) <= 16384:
+        return acme_name(json.loads(payload), allow_ndns=True)
+
+
 def discover_name(peer, alias):
     # A SAN is only a hint. The final origin must pass full TLS verification.
     cert = x509.load_der_x509_certificate(peer_certificate(peer, alias, 2))
@@ -254,10 +264,7 @@ def discover_name(peer, alias):
     # Fresh opener: no credentials, cookies, proxies, DNS or redirect following.
     origin = f"https://{alias}:443"
     opener = build_opener(*handlers(origin, peer.ip))
-    with opener.open(origin + "/rci/show/acme", timeout=2) as response:
-        payload = response.read(16385)
-    if len(payload) <= 16384:
-        return acme_name(json.loads(payload), allow_ndns=True)
+    return public_acme(opener, origin)
 
 
 def saved_tls_name(peer):
@@ -342,17 +349,27 @@ def redirect_name(error):
         return match[1]
 
 
-def public_redirect(peer):
-    """Some firmware redirects the web root even when HTTP /auth is disabled."""
+def public_tls_name(peer):
+    """A strict TLS peer may advertise its name separately from HTTP login."""
     origin = target(peer, "http", 80)
+    # No credentials, cookie jar, proxies or redirect following. Restrict both
+    # reads to the same tunnel IP that responded to the initial challenge.
     opener = build_opener(*handlers(origin, peer.ip))
     try:
-        with opener.open(origin + "/", timeout=2):
-            return
+        try:
+            with opener.open(origin + "/", timeout=2):
+                pass
+        except HTTPError as error:
+            with error:
+                if error.code not in (401, 403, 404):
+                    return redirect_name(error)
+        # Check for publicly readable certificate metadata. Never attempt
+        # HTTP authentication here, even if this endpoint asks for it.
+        return public_acme(opener, origin)
     except HTTPError as error:
         with error:
             return redirect_name(error)
-    except (OSError, ValueError, http.client.HTTPException):
+    except (OSError, ValueError, RecursionError, http.client.HTTPException):
         return
 
 
@@ -440,7 +457,7 @@ def choose_access(peer, *, wg_auto_lan=None, wg_auto_http=False, remembered=None
                     denied = error
                     vpn_denied |= not address
             if denied:
-                if strict_vpn and vpn_denied and (name := public_redirect(peer)):
+                if strict_vpn and vpn_denied and (name := public_tls_name(peer)):
                     return f"https://{name}:443", ""
                 if tls_diagnostic(first) == SNI_REQUIRED:
                     raise HTTPPolicyDenied(SNI_HTTP_DENIED) from None

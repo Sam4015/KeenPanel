@@ -505,6 +505,7 @@ class AutoRCITests(TestCase):
         self.online()
         Connection.objects.update(status="offline", diagnostic_message=SNI_HTTP_DENIED, checked_at=timezone.now())
         page = self.client.get(self.path, secure=True)
+        self.assertContains(page, f'href="{self.access}?edit=name"')
         self.assertNotContains(page, 'value="card_name"')
         self.assertNotContains(page, "data-certificate-file")
         self.assertNotContains(page, "/rci/show/acme")
