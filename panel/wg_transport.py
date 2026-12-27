@@ -17,7 +17,7 @@ from cryptography.hazmat.primitives import serialization
 from django.conf import settings
 from django.utils import timezone
 
-from .models import Connection, DOMAIN_RE, LocalApp
+from .models import Connection, DOMAIN_RE, LocalApp, PanelLink
 from .wireguard import HubError, application_lan, network, slot
 
 
@@ -282,6 +282,34 @@ def saved_tls_name(peer):
             return name
 
 
+def linked_tls_name(peer):
+    """Only a checked router link on this owner's card, never an app or another card."""
+    if Connection.objects.filter(router_id=peer.router_id, wg_peer=None, method=Connection.Method.DIRECT,
+                                 status=Connection.Status.ONLINE, checked_at__isnull=False).exists():
+        # Direct profiles were already considered. Do not retry or resolve conflicts by guessing.
+        return
+    links = PanelLink.objects.filter(router_id=peer.router_id, owner_id=peer.router.owner_id,
+                                     kind=PanelLink.Kind.ROUTER, status=PanelLink.Status.ONLINE,
+                                     checked_at__isnull=False)
+    names = {name.lower() for name in links.values_list("domain", flat=True)}
+    if len(names) == 1:
+        name = names.pop()
+        if DEVICE_NAME.fullmatch(name) or NDNS_NAME.fullmatch(name):
+            return name
+
+
+def verified_hint(peer, name):
+    """Verify the certificate on the peer's own IP before selecting a saved DNS name."""
+    origin = f"https://{name}:443"
+    try:
+        with closing(PeerHandler(origin, peer.ip).connection(name + ":443", timeout=2)) as conn:
+            conn.connect()
+        return origin
+    except OSError as exc:
+        if not unavailable(exc):
+            raise
+
+
 def initial_tls(peer):
     """Prefer the original VPN IP. Try local aliases only on a first-contact SNI alert."""
     try:
@@ -300,15 +328,8 @@ def initial_tls(peer):
         # A previous direct connection contributes only the hostname. Check the
         # certificate on this tunnel first, so a stale name cannot block HTTP.
         name = saved_tls_name(peer)
-        if name:
-            try:
-                origin = f"https://{name}:443"
-                with closing(PeerHandler(origin, peer.ip).connection(name + ":443", timeout=2)) as conn:
-                    conn.connect()
-                return origin, ""
-            except OSError as exc:
-                if not unavailable(exc):
-                    raise
+        if name and (origin := verified_hint(peer, name)):
+            return origin, ""
         raise
 
 
@@ -406,7 +427,7 @@ def http_challenge(peer, lan):
         return False
 
 
-def choose_access(peer, *, wg_auto_lan=None, wg_auto_http=False, remembered=None, ssh_hint=None):
+def choose_access(peer, *, wg_auto_lan=None, wg_auto_http=False, remembered=None, ssh_hint=None, allow_link=False):
     """Select a single login destination, probing only before authentication."""
     if wg_auto_lan and wg_auto_lan != lan_address(peer.ip):
         raise HubError("Адрес LAN изменился. Подтвердите его в настройках доступа.")
@@ -440,6 +461,12 @@ def choose_access(peer, *, wg_auto_lan=None, wg_auto_http=False, remembered=None
                     raise
                 if tls_diagnostic(error) == SNI_REQUIRED:
                     first = error
+        if strict_vpn and allow_link and not remembered:
+            name = linked_tls_name(peer)
+            if name and (origin := verified_hint(peer, name)):
+                if linked_tls_name(peer) != name:
+                    raise OSError("Router link changed")
+                return origin, ""
         if strict_vpn and ssh_hint:
             name = ssh_hint()
             if name:
@@ -499,6 +526,7 @@ def pending_access(connection, *, onboarding=False):
 
     endpoint, pin = choose_access(peer, remembered=hint, wg_auto_lan=connection.wg_auto_lan,
                                   wg_auto_http=connection.wg_auto_http and password,
+                                  allow_link=onboarding and password and connection.password.startswith("fernet$"),
                                   ssh_hint=ssh_hint if onboarding and connection.wg_ssh_once and password else None)
     return endpoint, pin, hint if hint and hint.endpoint == endpoint else None
 

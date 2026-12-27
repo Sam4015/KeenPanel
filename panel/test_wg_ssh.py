@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import paramiko
 from django.core.management import call_command
@@ -26,6 +26,7 @@ from .test_wg_upgrade import NAME, router_pair
 class CLI(paramiko.ServerInterface):
     def __init__(self):
         self.open = threading.Event()
+        self.allow_pty = True
         self.logins = []
         self.commands = []
 
@@ -37,7 +38,7 @@ class CLI(paramiko.ServerInterface):
         return paramiko.OPEN_SUCCEEDED if kind == "session" else paramiko.OPEN_FAILED_ADMINISTRATIVELY_PROHIBITED
 
     def check_channel_pty_request(self, *args):
-        return True
+        return self.allow_pty
 
     def check_channel_shell_request(self, channel):
         self.open.set()
@@ -45,8 +46,9 @@ class CLI(paramiko.ServerInterface):
 
 
 @contextmanager
-def router_cli(*, native=True, colored=False, valid=True):
+def router_cli(*, native=True, colored=False, valid=True, pty=True, enter=False, stderr=False):
     server = CLI()
+    server.allow_pty = pty
     key = paramiko.RSAKey.generate(2048)
     destinations = []
     original = wg_transport.device_socket
@@ -58,11 +60,18 @@ def router_cli(*, native=True, colored=False, valid=True):
                 transport.add_server_key(key)
                 transport.start_server(server=server)
                 channel = transport.accept(3)
+                if not pty:
+                    channel = transport.accept(3)
                 if channel is None or not server.open.wait(3):
                     return
                 channel.settimeout(3)
                 prompt = b"\x1b[32m(config)>\x1b[0m " if colored else b"(config)> "
-                channel.sendall(b"KeeneticOS\r\n" + prompt if native else b"Entware # ")
+                if enter:
+                    channel.sendall(b"KeeneticOS\r\nPress ENTER to continue...")
+                    assert channel.recv(128) == b"\r"
+                    prompt = b"  \x1b[?25h(config)> \x1b[K\r\n"
+                send_prompt = channel.sendall_stderr if stderr else channel.sendall
+                send_prompt(b"KeeneticOS\r\n" + prompt if native else b"Entware # ")
                 if not native:
                     channel.shutdown_write()
                 cmd = channel.recv(128)
@@ -70,7 +79,8 @@ def router_cli(*, native=True, colored=False, valid=True):
                     return
                 server.commands.append(cmd)
                 channel.sendall(b"show acme\r\n  default-domain: " + NAME.encode() + b"\r\n")
-                channel.sendall(b"  default-domain-certificate-valid: " + (b"yes" if valid else b"no") + b"\r\n" + prompt)
+                channel.sendall(b"  default-domain-certificate-valid: " + (b"yes" if valid else b"no") + b"\r\n")
+                send_prompt(prompt)
                 channel.recv(128)
         except Exception as exc:
             errors.append(exc)
@@ -279,6 +289,95 @@ class SSHTests(TestCase):
                 with wg_ssh.step(stage):
                     raise error
             self.assertEqual(caught.exception.args, (code,))
+
+    def test_rejected_pty_and_enter_prompt_share_one_authenticated_session(self):
+        c = self.create()
+        with router_pair() as (http, tls), router_cli(pty=False, enter=True) as (cli, destinations):
+            tick()
+            c.refresh_from_db()
+            self.assertEqual((c.status, c.endpoint), ("online", f"https://{NAME}:443"))
+            self.assertEqual(len(cli.logins), 1)
+            self.assertEqual(len(destinations), 1)
+            self.assertEqual(cli.commands, [b"show acme\r\n"])
+            self.assertFalse(http.destinations)
+
+    def test_ansi_prompt_in_chunks_and_unknown_shell(self):
+        channel = Mock()
+        channel.recv.side_effect = [b"Keenetic\r\x00 \x1b[?2", b"5l(config)", b">\x1b[", b"K "]
+        self.assertEqual(wg_ssh.read_prompt(channel, initial=True), b"Keenetic")
+        channel.sendall.assert_not_called()
+        for text in [b"root@router:~ # ", b"Entware (config)> ", b"(config)> command", b"hello>", b"x"*17000]:
+            channel.recv.side_effect = [text, b""]
+            with self.assertRaises(ValueError):
+                wg_ssh.read_prompt(channel, initial=True)
+            channel.sendall.assert_not_called()
+
+    def test_prompt_on_stderr(self):
+        c = self.create()
+        with router_pair(), router_cli(stderr=True) as (cli, _):
+            tick()
+            c.refresh_from_db()
+            self.assertEqual((c.status, c.endpoint), ("online", f"https://{NAME}:443"))
+            self.assertEqual(len(cli.commands), 1)
+
+    def test_silent_channel_only_wakes_once(self):
+        channel = Mock()
+        channel.recv.side_effect = [TimeoutError, TimeoutError]
+        with self.assertRaisesRegex(wg_ssh.StepError, "silent"):
+            wg_ssh.read_prompt(channel, initial=True)
+        channel.sendall.assert_called_once_with(b"\r")
+
+    def test_verified_card_link_before_ssh_and_without_public_requests(self):
+        c = self.create()
+        router = self.peer.router
+        name = "office.netcraze.link"
+        router.owner.panels.create(router=router, kind="router", domain=name, status="online", checked_at=timezone.now())
+        with router_pair(hostname=name) as (http, tls), patch("panel.wg_ssh.read_name") as read:
+            tick()
+            c.refresh_from_db()
+            self.assertEqual((c.status, c.endpoint), ("online", f"https://{name}:443"))
+            self.assertEqual(set(tls.destinations), {(self.peer.ip, 443)})
+            self.assertFalse(http.destinations or c.wg_ssh_once)
+            read.assert_not_called()
+
+    def test_untrusted_link_never_receives_credentials_or_downgrades(self):
+        c = self.create(wg_http="on")
+        router = self.peer.router
+        name = "office.netcraze.link"
+        router.owner.panels.create(router=router, kind="router", domain=name, status="online", checked_at=timezone.now())
+        with router_pair(hostname=name) as (http, tls), patch("panel.wg_ssh.read_name") as read, patch(
+                "panel.wg_transport.ssl.create_default_context", return_value=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)):
+            tick()
+            c.refresh_from_db()
+            self.assertEqual((c.status, c.wg_tls_pin), ("offline", "pending"))
+            self.assertFalse(http.destinations or tls.requests)
+            read.assert_not_called()
+
+    def test_card_link_scope_and_ambiguity(self):
+        self.create()
+        router = self.peer.router
+        owner = router.owner
+        other = User.objects.create_user(username="other")
+        other_router = owner.routers.create(name="other")
+
+        def link(**kwargs):
+            data = dict(router=router, kind="router", domain="office.keenetic.link",
+                        status="online", checked_at=timezone.now())
+            return kwargs.pop("owner", owner).panels.create(**{**data, **kwargs})
+
+        link(owner=other)
+        link(router=other_router)
+        link(kind="extra")
+        link(checked_at=None)
+        link(status="offline")
+        self.assertIsNone(wg_transport.linked_tls_name(self.peer))
+        invalid = link(domain="invalid.example.org")
+        self.assertIsNone(wg_transport.linked_tls_name(self.peer))
+        invalid.delete()
+        link()
+        self.assertEqual(wg_transport.linked_tls_name(self.peer), "office.keenetic.link")
+        link(domain="different.netcraze.link")
+        self.assertIsNone(wg_transport.linked_tls_name(self.peer))
 
     def test_parser(self):
         for value in ("yes", "true"):

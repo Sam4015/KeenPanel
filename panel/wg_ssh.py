@@ -21,10 +21,13 @@ _transport_log = logging.getLogger("panel.cli_transport")
 _transport_log.addHandler(logging.NullHandler())
 _transport_log.propagate = False
 
-_PROMPT = re.compile(rb"(?:^|[\r\n])\(config\)>[ \t]*$")
+_PROMPT = re.compile(rb"(?:^|[\r\n])[ \t]*\(config\)>[ \t\r\n]*\Z")
 _FIELD = re.compile(r"^\s*(default-domain(?:-certificate-valid)?|ndns-domain(?:-acme|-error)?)\s*:\s*(\S+)\s*$")
 _LIMIT = 16384
-_COLOR = re.compile(rb"\x1b\[[0-9;]*m")
+# Only nonprinting terminal decorations. Do not remove arbitrary control
+# sequences or turn a generic shell prompt into a Keenetic one.
+_DECORATION = re.compile(rb"\x1b\[(?:[0-9;]*m|[012]?K|\?(?:25|2004)[hl])")
+_ENTER = re.compile(rb"(?:^|[\r\n])[ \t]*press (?:enter|return) to (?:start|continue)[.: ]*\Z", re.I)
 MESSAGES = {
     "transport": "Не удалось открыть соединение через туннель. Проверьте подключение AmneziaWG.",
     "refused": "Соединение с портом 22 отклонено. Проверьте порт и штатную службу SSH на роутере.",
@@ -33,6 +36,9 @@ MESSAGES = {
     "method": "Сервер SSH не разрешил вход по паролю для этой учётной записи.",
     "auth": "Вход по SSH не подтверждён. Проверьте права пользователя на доступ к командной строке.",
     "unconfirmed": "Сеанс прервался при входе по SSH. Проверьте журнал роутера.",
+    "session": "Вход по SSH выполнен. Роутер не открыл канал командной строки.",
+    "shell": "Вход по SSH выполнен. Не удалось запустить консоль. Проверьте права на командную строку.",
+    "silent": "Вход по SSH выполнен. Консоль не прислала приглашение. Команда не отправлена.",
     "cli": "Вход по SSH выполнен. Панель не распознала консоль Keenetic. Команда не отправлена.",
     "command": "Вход по SSH выполнен. Не получен полный ответ на show acme.",
     "missing": "Вход по SSH выполнен. В ответе show acme нет однозначного имени действующего сертификата.",
@@ -74,7 +80,7 @@ def certificate_name(output):
     """Only take a validated certificate name, never a URL or arbitrary CLI text."""
     if len(output) > _LIMIT:
         return
-    text = _COLOR.sub(b"", output).decode("utf-8").strip()
+    text = _DECORATION.sub(b"", output).decode("utf-8").strip()
     if text.partition("\n")[0].strip() == "show acme":
         text = text[len("show acme"):].strip()
     if text.startswith("{"):
@@ -93,20 +99,63 @@ def certificate_name(output):
     return wg_transport.acme_name(fields, allow_ndns=True)
 
 
-def read_prompt(channel):
+def read_prompt(channel, *, initial=False):
     buf = bytearray()
+    wake = initial
     while len(buf) <= _LIMIT:
-        data = channel.recv(2048)
+        try:
+            data = channel.recv(2048)
+        except TimeoutError:
+            if not wake or _DECORATION.sub(b"", buf).strip():
+                break
+            # A silent terminal may wait for Enter. Never repeat the command.
+            wake = False
+            channel.sendall(b"\r")
+            continue
         if not data:
             break
         buf.extend(data)
-        # Terminal colour sequences may span packets. Count raw bytes against the limit.
-        if len(buf) <= _LIMIT and b">" in buf:
-            plain = _COLOR.sub(b"", buf)
-            match = _PROMPT.search(plain)
-            if match:
-                return plain[:match.start()]
+        if len(buf) > _LIMIT:
+            break
+        # The escape sequence and the prompt can span multiple SSH packets.
+        plain = _DECORATION.sub(b"", buf).replace(b"\r\x00", b"\r")
+        match = _PROMPT.search(plain)
+        if match:
+            return plain[:match.start()]
+        if wake and _ENTER.search(plain):
+            channel.sendall(b"\r")
+            wake = False
+    if initial and not _DECORATION.sub(b"", buf).strip():
+        raise StepError("silent")
     raise ValueError("Missing or oversized CLI prompt")
+
+
+def read_console(transport):
+    # Some SSH servers reject PTY allocation but allow an interactive channel.
+    # Only retry this specific negotiation, on the same authenticated transport.
+    for pty in (True, False):
+        with step("session"):
+            channel = transport.open_session(timeout=2)
+        with channel:
+            # Interactive prompts may use SSH extended data (stderr).
+            channel.set_combine_stderr(True)
+            channel.settimeout(3)
+            if pty:
+                try:
+                    channel.get_pty(term="vt100", width=160, height=100)
+                except paramiko.SSHException:
+                    if transport.is_active():
+                        continue
+                    raise StepError("session") from None
+            with step("shell"):
+                channel.invoke_shell()
+            with step("cli"):
+                read_prompt(channel, initial=True)
+            with step("command"):
+                channel.sendall(b"show acme\r\n")
+                output = read_prompt(channel)
+            with step("missing"):
+                return certificate_name(output)
 
 
 def stop(sock):
@@ -143,16 +192,7 @@ def read_name(connection, current):
                     if not transport.is_authenticated():
                         raise StepError("unconfirmed")
                 notifications.login(peer.router, "Получение имени сертификата через SSH")
-                with step("cli"), transport.open_session(timeout=2) as channel:
-                    channel.settimeout(3)
-                    channel.get_pty(term="dumb", width=160, height=100)
-                    channel.invoke_shell()
-                    read_prompt(channel)  # Only send a command to the native (config)> CLI.
-                    with step("command"):
-                        channel.sendall(b"show acme\r\n")
-                        output = read_prompt(channel)
-                    with step("missing"):
-                        return certificate_name(output)
+                return read_console(transport)
         finally:
             deadline.cancel()
 
