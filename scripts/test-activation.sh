@@ -172,6 +172,9 @@ for name in ("first", "second"):
 conf = client.post(path + "download/", secure=True).content.decode()
 assert "lab.example.net:51872" in conf and "Address = 10.77.0.3/24" in conf
 assert "AllowedIPs = 10.77.0.1/32" in conf
+from deploy.wireguard.awg2 import profile
+server_key = next(line.split(" = ", 1)[1] for line in conf.splitlines() if line.startswith("PublicKey = "))
+assert profile(server_key) in conf
 folder = Path(os.environ["KEENETIC_DATABASE"]).parent
 (folder / "lab.conf").write_text(conf.replace("lab.example.net", "192.0.2.1"))
 assert client.post(path + "apps/add/", dict(name="AWG Manager", scheme="http", port="2222",

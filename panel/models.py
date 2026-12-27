@@ -62,8 +62,8 @@ class WireGuardLease(models.Model):
 
 
 class RemovalResult(models.TextChoices):
-    REQUESTED = "requested", "Ожидаем проверки профиля WireGuard."
-    UNAVAILABLE = "unavailable", "Нет доступа к управлению Keenetic. Проверьте и удалите профиль WireGuard на роутере вручную."
+    REQUESTED = "requested", "Ожидаем проверки профиля AmneziaWG."
+    UNAVAILABLE = "unavailable", "Нет доступа к управлению Keenetic. Проверьте и удалите профиль AmneziaWG там, где его импортировали."
     PROTECTED = "protected", "Не удалось подтвердить, что профиль используется только панелью. Проверьте его на Keenetic вручную."
     UNCERTAIN = "uncertain", "Keenetic не подтвердил удаление. Связь могла оборваться вместе с туннелем. Проверьте профиль на роутере."
     REJECTED = "rejected", "Keenetic отклонил удаление или профиль остался на роутере. Проверьте права и удалите профиль вручную."

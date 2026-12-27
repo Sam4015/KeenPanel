@@ -55,6 +55,7 @@ sudo bash /opt/keenetic-webpanel/scripts/add-panel-user.sh
 
 <p>
   <img src="docs/screenshots/add.png" width="320" alt="Новый клиент через AmneziaWG на телефоне">
+  <img src="docs/screenshots/awg-import.png" width="320" alt="Импорт одного профиля AmneziaWG 2.0 на роутер">
   <img src="docs/screenshots/router.png" width="320" alt="Карточка клиента с прямым HTTPS на телефоне">
 </p>
 
