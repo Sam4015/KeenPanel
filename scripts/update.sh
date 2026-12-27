@@ -191,7 +191,13 @@ done
 
 if [[ "$SOURCE_REF" != main && -e /etc/keen-wg/panel.env ]]; then
     systemctl is-active --quiet keen-wg.service || exit 1
-    /bin/bash "$TMP_DIR/source/scripts/awg-preflight.sh" "$APP_DIR" "$DATABASE_FILE"
+    systemctl is-active --quiet keenetic-panel.service
+    [[ "$APP_DIR" == /srv/keenetic-router-manager && "$DATABASE_FILE" == /var/lib/keenetic-webpanel/data.sqlite3 ]]
+    mkdir -p "$BACKUP_ROOT"
+    BACKUP_DIR="$(mktemp -d "$BACKUP_ROOT/before-awg2-XXXXXXXX")"
+    /bin/bash "$TMP_DIR/source/scripts/once-awg-install.sh"
+    unshare --net /usr/bin/python3 -I "$TMP_DIR/source/scripts/wg-smoke.py"
+    /usr/bin/python3 -I "$TMP_DIR/source/scripts/once-awg2.py" "$APP_DIR" "$ENV_FILE" "$BACKUP_DIR"
     exit 0
 fi
 
