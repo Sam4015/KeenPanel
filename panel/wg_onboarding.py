@@ -36,7 +36,7 @@ def next_check(connection, transient):
     n = connection.wg_retries
     if transient and connection.status == "offline" and n < len(RETRIES):
         return {"wg_retry_at": timezone.now() + timedelta(seconds=RETRIES[n]), "wg_retries": n + 1}
-    return {"wg_setup_started": None, "wg_retry_at": None, "wg_retries": 0}
+    return {"wg_setup_started": None, "wg_retry_at": None, "wg_retries": 0, "wg_ssh_once": ""}
 
 
 def stage(peer, profile):

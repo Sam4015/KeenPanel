@@ -1,3 +1,11 @@
+{% if can_ssh %}
+  <form method="post" class="wg-guide" action="{% url 'wg_access' router.pk %}">{% csrf_token %}
+    <input type="hidden" name="binding" value="{{ pairing.binding }}">
+    <strong>Штатный SSH Keenetic</strong>
+    <small>Панель один раз отправит сохранённый пароль на порт 22 через AmneziaWG. Убедитесь, что на этом порту работает SSH самого роутера. Для Entware укажите имя вручную.</small>
+    <button class="secondary wide" name="access" value="ssh">Получить имя и подключить</button>
+  </form>
+{% endif %}
 {% if remembered|length > 1 %}
   <details class="wg-guide">
     <summary>Несколько сохранённых сертификатов</summary>

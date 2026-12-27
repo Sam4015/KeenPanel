@@ -11,6 +11,12 @@
       {{ login.wg_username.label_tag }}{{ login.wg_username }}{{ login.wg_username.errors }}
     </div>
     {{ login.wg_password }}{{ login.wg_password.errors }}
+    <label class="app-toggle">
+      <input type="checkbox" name="wg_ssh" autocomplete="off"{% if choices.is_bound and choices.wg_ssh.value %} checked{% endif %}>
+      <span>Узнать имя сертификата через SSH
+        <small>При необходимости панель один раз использует этот пароль на порту 22 внутри туннеля. Включайте только для штатного SSH Keenetic.</small>
+      </span>
+    </label>
   </fieldset>
   <small data-login-notice><span data-access-summary>Сначала HTTPS. Резервный HTTP — только внутри AmneziaWG.</span></small>
   <small data-rule-notice>Разрешим хабу доступ к приложениям и попробуем закрыть внешний HTTP по IPv4. Запрет сохранится после удаления клиента.</small>

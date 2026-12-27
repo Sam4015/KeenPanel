@@ -36,6 +36,7 @@ class LocalAccess(forms.Form):
     """Offer server-defined destinations only. A posted value is never a URL to dial."""
     wg_address = forms.ChoiceField(label="Адрес управления", required=False)
     wg_lan = forms.ChoiceField(required=False)
+    wg_ssh = forms.BooleanField(required=False)
     wg_http = forms.BooleanField(label="Разрешить HTTP только внутри AmneziaWG", required=False)
 
     def __init__(self, *args, peer=None, **kwargs):
@@ -138,6 +139,10 @@ def configure(peer, source_value, allow_rules, *, creating=False, login=None, lo
         if local:
             profile["endpoint"], profile["wg_tls_pin"] = local.target(peer)
             profile.update(local.automatic(peer))
+            if (creating and quick_login and not local.cleaned_data["wg_address"]
+                    and local.data.get("wg_ssh") == "on"):
+                from .wg_ssh import permission
+                profile["wg_ssh_once"] = permission(peer, profile["username"], profile["password"])
             peer.firewall_http = profile["endpoint"].startswith("http://")
             peer.save(update_fields=["firewall_http"])
         Connection.objects.create(**profile, wg_quick_login=quick_login, wg_setup_started=timezone.now())

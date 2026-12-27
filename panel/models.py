@@ -260,6 +260,8 @@ class Connection(models.Model):
     # First contact only. Never infer consent from an existing management profile.
     wg_auto_lan = models.GenericIPAddressField(protocol="IPv4", null=True, blank=True, editable=False)
     wg_auto_http = models.BooleanField(default=False, editable=False)
+    # Single-use permission bound to the initial tunnel and login. Blank on all legacy profiles.
+    wg_ssh_once = models.CharField(max_length=64, blank=True, editable=False)
     # First browser launch only. Existing profiles never opt in retrospectively.
     wg_quick_login = models.BooleanField(default=False, editable=False)
     name = models.CharField("Название подключения", max_length=100)

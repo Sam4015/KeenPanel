@@ -125,7 +125,7 @@ def probe_connection(connection, *, session=None, paired_name=None, expected_key
                     return False, ""
                 # Save only after the router has answered RCI. No network I/O in this transaction.
                 changes = dict(endpoint=candidate.endpoint, wg_tls_pin=candidate.wg_tls_pin,
-                               wg_auto_lan=None, wg_auto_http=False)
+                               wg_auto_lan=None, wg_auto_http=False, wg_ssh_once="")
                 with transaction.atomic():
                     if not pending_profile(connection).update(**changes):
                         raise OSError("Stale enrollment")

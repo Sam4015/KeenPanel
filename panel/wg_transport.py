@@ -406,7 +406,7 @@ def http_challenge(peer, lan):
         return False
 
 
-def choose_access(peer, *, wg_auto_lan=None, wg_auto_http=False, remembered=None):
+def choose_access(peer, *, wg_auto_lan=None, wg_auto_http=False, remembered=None, ssh_hint=None):
     """Select a single login destination, probing only before authentication."""
     if wg_auto_lan and wg_auto_lan != lan_address(peer.ip):
         raise HubError("Адрес LAN изменился. Подтвердите его в настройках доступа.")
@@ -417,7 +417,7 @@ def choose_access(peer, *, wg_auto_lan=None, wg_auto_http=False, remembered=None
             raise
         strict_vpn = tls_diagnostic(first) == SNI_REQUIRED
         if strict_vpn and remembered:
-            if not remembered.renamed or not (wg_auto_http or wg_auto_lan):
+            if not remembered.renamed or not (wg_auto_http or wg_auto_lan or ssh_hint):
                 return remembered.endpoint, ""
             # A renamed device is only a candidate. If the router explicitly
             # rejects this SNI, keep its normal approved discovery paths.
@@ -440,6 +440,10 @@ def choose_access(peer, *, wg_auto_lan=None, wg_auto_http=False, remembered=None
                     raise
                 if tls_diagnostic(error) == SNI_REQUIRED:
                     first = error
+        if strict_vpn and ssh_hint:
+            name = ssh_hint()
+            if name:
+                return f"https://{name}:443", ""
         if wg_auto_http:
             denied = None
             vpn_denied = False
@@ -479,7 +483,7 @@ def pending_profile(connection):
         wg_auto_http=connection.wg_auto_http, wg_peer__firewall_http=peer.firewall_http)
 
 
-def pending_access(connection):
+def pending_access(connection, *, onboarding=False):
     """Use the same verified SNI hint for enrollment and a password correction."""
     peer = connection.wg_peer
     lan = router_lan(peer, urlsplit(connection.endpoint))
@@ -488,8 +492,14 @@ def pending_access(connection):
     from .wg_rejoin import recall
     password = connection.auth_method == "digest"
     hint = recall(connection) if password and connection.password.startswith("fernet$") else None
+
+    def ssh_hint():
+        from .wg_ssh import discover
+        return discover(connection)
+
     endpoint, pin = choose_access(peer, remembered=hint, wg_auto_lan=connection.wg_auto_lan,
-                                  wg_auto_http=connection.wg_auto_http and password)
+                                  wg_auto_http=connection.wg_auto_http and password,
+                                  ssh_hint=ssh_hint if onboarding and connection.wg_ssh_once and password else None)
     return endpoint, pin, hint if hint and hint.endpoint == endpoint else None
 
 
@@ -507,14 +517,15 @@ def enroll(connection, *, paired_name=None):
         if lan or not (DEVICE_NAME.fullmatch(paired_name) or NDNS_NAME.fullmatch(paired_name)):
             raise OSError("Invalid pairing")
         return f"https://{paired_name}:443", "", None
-    endpoint, pin, remembered = pending_access(connection)
+    endpoint, pin, remembered = pending_access(connection, onboarding=True)
     if endpoint != connection.endpoint or not pin:
         # A change of address or protocol needs a successful RCI response.
         return endpoint, pin, remembered
     # Keep first-contact pinning for the original IP, even if login then fails.
-    if not pending_profile(connection).update(wg_tls_pin=pin, wg_auto_http=False, wg_auto_lan=None):
+    if not pending_profile(connection).update(wg_tls_pin=pin, wg_auto_http=False, wg_auto_lan=None, wg_ssh_once=""):
         raise OSError("Stale enrollment")
     connection.wg_tls_pin = pin
+    connection.wg_ssh_once = ""
     connection.wg_auto_http = False
     connection.wg_auto_lan = None
 

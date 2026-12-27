@@ -43,6 +43,19 @@ class AppLoginTests(TransactionTestCase):
         return (re.search('action="https://([^/]+)', html)[1],
                 re.search('name="ticket" value="([^"]+)"', html)[1])
 
+    def test_app_tickets_independent_of_missing_router_certificate_name(self):
+        from .wg_setup import auto_profile
+        from .wg_transport import SNI_REQUIRED
+        from .models import Connection
+
+        Connection.objects.create(**auto_profile(self.peer, {"auth_method": "digest", "username": "admin"}),
+                                  status="offline", diagnostic_message=SNI_REQUIRED)
+        with patch("panel.wg_ssh.read_name") as read:
+            for name, port in [("AWG Manager", "2222"), ("HydraRoute", "2000")]:
+                app = self.create(name=name, port=port)
+                self.assertTrue(self.ticket(app)[1])
+            read.assert_not_called()
+
     def test_entry_button_on_all_owner_pages_and_no_exposure_to_others(self):
         app = self.create(name="My service")
         path = f"{self.path}{app.pk}/open/"

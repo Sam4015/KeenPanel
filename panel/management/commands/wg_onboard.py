@@ -40,7 +40,7 @@ def tick():
                 wg_peer__public=c.wg_peer.public, wg_peer__deleting=False,
                 checked_at=c.checked_at, password=c.password, endpoint=c.endpoint,
             ).update(status="offline", diagnostic_message="Не удалось завершить проверку. Повторите вручную.",
-                     checked_at=timezone.now(), wg_setup_started=None, wg_retry_at=None, wg_retries=0)
+                     checked_at=timezone.now(), wg_setup_started=None, wg_retry_at=None, wg_retries=0, wg_ssh_once="")
 
 
 def resume_rejoins():

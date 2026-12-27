@@ -1,0 +1,228 @@
+"""One real SSH session and a strict SNI listener on an isolated loopback fixture."""
+import json
+import socket
+import ssl
+import threading
+from contextlib import contextmanager
+from datetime import timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+import paramiko
+from django.core.management import call_command
+from django.test import TestCase, override_settings
+from django.utils import timezone
+
+from . import wg_ssh, wg_transport
+from .management.commands.check_status import refresh_connection
+from .management.commands.wg_onboard import tick
+from .models import Connection, PanelEvent, User, WireGuardPeer
+from .test_wireguard import CONFIG, SERVER
+from .test_wg_https import tls_router
+from .test_wg_upgrade import NAME, router_pair
+
+
+class CLI(paramiko.ServerInterface):
+    def __init__(self):
+        self.open = threading.Event()
+        self.logins = []
+        self.commands = []
+
+    def check_auth_password(self, username, password):
+        self.logins.append((username, password))
+        return paramiko.AUTH_SUCCESSFUL
+
+    def check_channel_request(self, kind, chanid):
+        return paramiko.OPEN_SUCCEEDED if kind == "session" else paramiko.OPEN_FAILED_ADMINISTRATIVELY_PROHIBITED
+
+    def check_channel_pty_request(self, *args):
+        return True
+
+    def check_channel_shell_request(self, channel):
+        self.open.set()
+        return True
+
+
+@contextmanager
+def router_cli(*, native=True):
+    server = CLI()
+    key = paramiko.RSAKey.generate(2048)
+    destinations = []
+    original = wg_transport.device_socket
+    errors = []
+
+    def serve():
+        try:
+            with listener.accept()[0] as sock, paramiko.Transport(sock) as transport:
+                transport.add_server_key(key)
+                transport.start_server(server=server)
+                channel = transport.accept(3)
+                if channel is None or not server.open.wait(3):
+                    return
+                channel.settimeout(3)
+                channel.sendall(b"KeeneticOS\r\n(config)> " if native else b"Entware # ")
+                if not native:
+                    channel.shutdown_write()
+                cmd = channel.recv(128)
+                if not cmd:
+                    return
+                server.commands.append(cmd)
+                channel.sendall(b"show acme\r\n  default-domain: " + NAME.encode() + b"\r\n")
+                channel.sendall(b"  default-domain-certificate-valid: yes\r\n(config)> ")
+                channel.recv(128)
+        except Exception as exc:
+            errors.append(exc)
+
+    # Inherit the fixture's routing for HTTPS and HTTP only.
+    class Routed(original):
+        def connect(self, address):
+            if address[1] == 22:
+                destinations.append((self.peer_ip, address))
+                return socket.socket.connect(self, listener.getsockname())
+            return super().connect(address)
+
+    with socket.socket() as listener, patch("panel.wg_transport.device_socket", Routed):
+        listener.bind(("127.0.0.1", 0))
+        listener.settimeout(5)
+        listener.listen()
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        yield server, destinations
+        thread.join(6)
+        assert not thread.is_alive() and not errors, errors
+
+
+@override_settings(**CONFIG, WG_LAN_SLOTS=2, WG_LAN_IP="192.168.1.1")
+class SSHTests(TestCase):
+    def setUp(self):
+        folder = self.enterContext(TemporaryDirectory())
+        self.enterContext(override_settings(KEEN_WG_LOCK=Path(folder) / "lock"))
+        self.enterContext(patch("panel.wireguard.reconcile", side_effect=lambda peers: {
+            "public": SERVER, "stats": {p.public: (0, 0, 0) for p in peers}}))
+        self.enterContext(patch("panel.wg_firewall.reconcile", return_value="OK"))
+        self.client.force_login(User.objects.create_user(username="owner"))
+
+    def create(self, **overrides):
+        data = dict(name="Test", via="wg", wg_start="managed", wg_username="admin",
+                    wg_password="test-password", wg_ssh="on")
+        self.assertEqual(self.client.post("/routers/add/", {**data, **overrides}, secure=True).status_code, 302)
+        self.peer = WireGuardPeer.objects.get()
+        self.peer.handshake = self.peer.checked_at = timezone.now()
+        self.peer.save()
+        self.access = f"/routers/{self.peer.router_id}/wg/access/"
+        return Connection.objects.get()
+
+    def test_strict_https_with_real_ssh_then_no_further_ssh_logins(self):
+        c = self.create()
+        self.assertTrue(c.wg_ssh_once)
+        with router_pair() as (http, tls), router_cli() as (cli, destinations):
+            tick()
+            c.refresh_from_db()
+            self.assertEqual((c.status, c.endpoint), ("online", f"https://{NAME}:443"))
+            self.assertTrue(c.wg_quick_login)
+            self.assertFalse(c.wg_ssh_once or c.wg_peer.firewall_http or c.wg_setup_started)
+            self.assertEqual({host for _, host in tls.requests}, {NAME + ":443"})
+            tick()
+            call_command("wg_check")
+            refresh_connection(c)
+            self.assertFalse(http.destinations)
+            self.assertEqual(destinations, [(self.peer.ip, (self.peer.ip, 22))])
+            self.assertEqual(PanelEvent.objects.filter(level="login", text__contains="SSH").count(), 1)
+            self.assertEqual(cli.logins, [("admin", "test-password")])
+            self.assertEqual(cli.commands, [b"show acme\r\n"])
+
+    def test_non_cli_prompt_receives_no_command(self):
+        c = self.create()
+        with router_pair() as (http, tls), router_cli(native=False) as (cli, destinations):
+            tick()
+            c.refresh_from_db()
+            self.assertFalse(cli.commands or http.destinations or tls.requests)
+            self.assertFalse(c.wg_ssh_once)
+            self.assertEqual(c.diagnostic_message, wg_transport.SNI_REQUIRED)
+
+    def test_no_service_keeps_approved_http_and_no_repeat(self):
+        c = self.create(wg_http="on")
+        with router_pair(acme={}), patch("panel.wg_ssh.read_name", side_effect=ConnectionRefusedError) as read:
+            tick()
+            c.refresh_from_db()
+            self.assertEqual((c.status, c.endpoint), ("online", f"http://{self.peer.ip}:80"))
+            self.assertFalse(c.wg_ssh_once)
+            refresh_connection(c)
+            read.assert_called_once()
+
+    def test_no_extra_ssh_when_ip_tls_works(self):
+        c = self.create()
+        with tls_router() as tls, patch("panel.wg_ssh.read_name") as read:
+            tick()
+            read.assert_not_called()
+            c.refresh_from_db()
+            self.assertEqual(c.status, "online")
+            self.assertFalse(c.wg_ssh_once)
+
+    def test_untrusted_https_does_not_fall_back_to_http(self):
+        c = self.create(wg_http="on")
+        with router_pair() as (http, tls), patch("panel.wg_ssh.read_name", return_value=NAME), patch(
+                "panel.wg_transport.ssl.create_default_context", return_value=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)):
+            tick()
+            self.assertFalse(http.destinations or tls.requests)
+        c.refresh_from_db()
+        self.assertEqual((c.status, c.wg_tls_pin), ("offline", "pending"))
+
+    def test_only_one_attempt_even_when_following_checks_are_due(self):
+        c = self.create()
+        with router_pair(), patch("panel.wg_ssh.read_name", side_effect=paramiko.AuthenticationException) as read:
+            tick()
+            c.refresh_from_db()
+            self.assertFalse(c.wg_ssh_once)
+            Connection.objects.update(checked_at=timezone.now() - timedelta(minutes=181))
+            call_command("wg_check")
+            read.assert_called_once()
+
+    def test_explicit_repair_binds_profile_and_rejects_replay(self):
+        c = self.create(wg_ssh="")
+        with router_pair(), patch("panel.wg_ssh.read_name", return_value=NAME) as read:
+            tick()
+            read.assert_not_called()
+            page = self.client.get(self.access, secure=True)
+            self.assertContains(page, 'value="ssh"')
+            self.assertNotContains(page, "test-password")
+            data = dict(access="ssh", binding=page.context["pairing"]["binding"])
+            self.client.post(self.access, {**data, "binding": "old"}, secure=True)
+            c.refresh_from_db()
+            self.assertFalse(c.wg_ssh_once)
+            self.client.post(self.access, data, secure=True)
+            self.client.post(self.access, data, secure=True)
+            tick()
+            self.client.post(self.access, data, secure=True)
+            tick()
+            read.assert_called_once()
+            c.refresh_from_db()
+            self.assertEqual(c.status, "online")
+            self.assertFalse(c.wg_ssh_once)
+
+    def test_stale_key_or_changed_password_cannot_use_consent(self):
+        c = self.create()
+        with patch("panel.wg_ssh.read_name") as read:
+            Connection.objects.update(username="other")
+            with self.assertRaises(OSError):
+                wg_ssh.discover(c)
+            c.refresh_from_db()
+            self.assertIsNone(wg_ssh.discover(c))
+            c.username = "admin"
+            c.wg_peer.public = SERVER
+            self.assertIsNone(wg_ssh.discover(c))
+            read.assert_not_called()
+
+    def test_parser(self):
+        for value in ("yes", "true"):
+            self.assertEqual(wg_ssh.certificate_name(
+                f"default-domain: {NAME}\ndefault-domain-certificate-valid: {value}".encode()), NAME)
+        self.assertEqual(wg_ssh.certificate_name(json.dumps({"acme": {
+            "ndns-domain": "studio.netcraze.link", "ndns-domain-acme": True,
+            "ndns-domain-error": False}}).encode()), "studio.netcraze.link")
+        for value in [NAME + ".example.org", NAME + ":443", NAME + "/path", NAME + "\ndefault-domain: " + NAME]:
+            self.assertIsNone(wg_ssh.certificate_name(
+                f"default-domain: {value}\ndefault-domain-certificate-valid: yes".encode()))
+        self.assertIsNone(wg_ssh.certificate_name(f"default-domain: {NAME}".encode()))
+        self.assertIsNone(wg_ssh.certificate_name(b"x" * 17000))
