@@ -45,7 +45,7 @@ class CLI(paramiko.ServerInterface):
 
 
 @contextmanager
-def router_cli(*, native=True):
+def router_cli(*, native=True, colored=False, valid=True):
     server = CLI()
     key = paramiko.RSAKey.generate(2048)
     destinations = []
@@ -61,7 +61,8 @@ def router_cli(*, native=True):
                 if channel is None or not server.open.wait(3):
                     return
                 channel.settimeout(3)
-                channel.sendall(b"KeeneticOS\r\n(config)> " if native else b"Entware # ")
+                prompt = b"\x1b[32m(config)>\x1b[0m " if colored else b"(config)> "
+                channel.sendall(b"KeeneticOS\r\n" + prompt if native else b"Entware # ")
                 if not native:
                     channel.shutdown_write()
                 cmd = channel.recv(128)
@@ -69,7 +70,7 @@ def router_cli(*, native=True):
                     return
                 server.commands.append(cmd)
                 channel.sendall(b"show acme\r\n  default-domain: " + NAME.encode() + b"\r\n")
-                channel.sendall(b"  default-domain-certificate-valid: yes\r\n(config)> ")
+                channel.sendall(b"  default-domain-certificate-valid: " + (b"yes" if valid else b"no") + b"\r\n" + prompt)
                 channel.recv(128)
         except Exception as exc:
             errors.append(exc)
@@ -140,6 +141,8 @@ class SSHTests(TestCase):
             self.assertFalse(cli.commands or http.destinations or tls.requests)
             self.assertFalse(c.wg_ssh_once)
             self.assertEqual(c.diagnostic_message, wg_transport.SNI_REQUIRED)
+            self.assertEqual(c.wg_ssh_result, "cli")
+            self.assertIn("не распознала консоль", c.ssh_notice)
 
     def test_no_service_keeps_approved_http_and_no_repeat(self):
         c = self.create(wg_http="on")
@@ -213,6 +216,69 @@ class SSHTests(TestCase):
             c.wg_peer.public = SERVER
             self.assertIsNone(wg_ssh.discover(c))
             read.assert_not_called()
+
+    def test_color_prompt_and_command_echo(self):
+        c = self.create()
+        with router_pair(), router_cli(colored=True) as (cli, _):
+            tick()
+            c.refresh_from_db()
+            self.assertEqual(c.status, "online")
+            self.assertEqual(len(cli.commands), 1)
+            self.assertFalse(c.wg_ssh_result)
+        echoed = b"show acme\r\n" + json.dumps({
+            "default-domain": NAME, "default-domain-certificate-valid": True}).encode()
+        self.assertEqual(wg_ssh.certificate_name(echoed), NAME)
+
+    def test_missing_name_after_successful_login(self):
+        c = self.create()
+        with router_pair(), router_cli(valid=False) as (cli, _):
+            tick()
+            c.refresh_from_db()
+            self.assertEqual(c.wg_ssh_result, "missing")
+            self.assertIn("show acme", c.ssh_notice)
+            self.assertEqual(len(cli.commands), 1)
+
+    def test_http_denial_does_not_hide_ssh_failure_or_repeat_login(self):
+        c = self.create(wg_http="on")
+        error = TimeoutError("peer controlled string")
+        with router_pair(), patch("panel.wg_ssh.read_name", side_effect=error) as read, patch(
+                "panel.wg_transport.http_challenge", side_effect=wg_transport.HTTPPolicyDenied()), patch(
+                "panel.wg_transport.public_tls_name", return_value=None):
+            tick()
+            c.refresh_from_db()
+            self.assertEqual(c.diagnostic_message, wg_transport.SNI_HTTP_DENIED)
+            self.assertEqual(c.wg_ssh_result, "timeout")
+            refresh_connection(c)
+            read.assert_called_once()
+            for page in [f"/routers/{c.router_id}/", self.access + "?edit=name"]:
+                response = self.client.get(page, secure=True)
+                self.assertContains(response, "Порт 22 не ответил", count=1)
+                self.assertNotContains(response, str(error))
+                self.assertNotContains(response, "test-password")
+            data = dict(access="ssh", binding=response.context["pairing"]["binding"])
+            self.client.post(self.access, data, secure=True)
+            c.refresh_from_db()
+            self.assertFalse(c.wg_ssh_result)
+            read.side_effect = None
+            read.return_value = NAME
+            tick()
+            c.refresh_from_db()
+            self.assertEqual(c.status, "online")
+            self.assertFalse(c.wg_ssh_result)
+            self.assertEqual(read.call_count, 2)
+
+    def test_stage_errors_are_classified_without_device_text(self):
+        for stage, error, code in [
+            ("transport", ConnectionRefusedError("private"), "refused"),
+            ("handshake", paramiko.SSHException("private"), "handshake"),
+            ("unconfirmed", paramiko.AuthenticationException("private"), "auth"),
+            ("unconfirmed", paramiko.BadAuthenticationType("private", ["publickey"]), "method"),
+            ("command", TimeoutError("private"), "command"),
+        ]:
+            with self.subTest(stage=stage), self.assertRaises(wg_ssh.StepError) as caught:
+                with wg_ssh.step(stage):
+                    raise error
+            self.assertEqual(caught.exception.args, (code,))
 
     def test_parser(self):
         for value in ("yes", "true"):

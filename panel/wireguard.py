@@ -264,7 +264,7 @@ def change(router, operation):
     peer.apps.update(status="unknown", checked_at=None, check_started_at=None, check_message="")
     Connection.objects.filter(wg_peer=peer).update(
         status="unknown", checked_at=None, diagnostic_message="", firmware_update_available=None,
-        wg_setup_started=None, wg_retry_at=None, wg_retries=0, wg_ssh_once="")
+        wg_setup_started=None, wg_retry_at=None, wg_retries=0, wg_ssh_once="", wg_ssh_result="")
 
 
 def inventory():

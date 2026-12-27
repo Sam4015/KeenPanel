@@ -522,10 +522,10 @@ def enroll(connection, *, paired_name=None):
         # A change of address or protocol needs a successful RCI response.
         return endpoint, pin, remembered
     # Keep first-contact pinning for the original IP, even if login then fails.
-    if not pending_profile(connection).update(wg_tls_pin=pin, wg_auto_http=False, wg_auto_lan=None, wg_ssh_once=""):
+    if not pending_profile(connection).update(wg_tls_pin=pin, wg_auto_http=False, wg_auto_lan=None, wg_ssh_once="", wg_ssh_result=""):
         raise OSError("Stale enrollment")
     connection.wg_tls_pin = pin
-    connection.wg_ssh_once = ""
+    connection.wg_ssh_once = connection.wg_ssh_result = ""
     connection.wg_auto_http = False
     connection.wg_auto_lan = None
 

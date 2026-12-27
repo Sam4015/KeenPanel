@@ -1,8 +1,9 @@
 <div class="wg-guide" data-guide>
+  {% include "panel/wg_ssh_result.html" %}
   {% if guide.sni and guide.tried_http %}
     <strong>Для HTTPS нужно имя сертификата</strong>
     {% if guide.denied %}
-      <small>Роутер не сообщил имя сертификата и запретил HTTP через AmneziaWG. Вход в RCI ещё не проверялся.</small>
+      <small>HTTP через AmneziaWG запрещён. Вход в RCI ещё не проверялся.</small>
     {% else %}
       <small>Роутер не сообщил имя до входа. Подключиться по HTTP не удалось.</small>
     {% endif %}

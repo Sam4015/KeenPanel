@@ -3,6 +3,7 @@ import json
 import logging
 import re
 import socket
+from contextlib import contextmanager
 from threading import Timer
 
 import paramiko
@@ -23,6 +24,44 @@ _transport_log.propagate = False
 _PROMPT = re.compile(rb"(?:^|[\r\n])\(config\)>[ \t]*$")
 _FIELD = re.compile(r"^\s*(default-domain(?:-certificate-valid)?|ndns-domain(?:-acme|-error)?)\s*:\s*(\S+)\s*$")
 _LIMIT = 16384
+_COLOR = re.compile(rb"\x1b\[[0-9;]*m")
+MESSAGES = {
+    "transport": "Не удалось открыть соединение через туннель. Проверьте подключение AmneziaWG.",
+    "refused": "Соединение с портом 22 отклонено. Проверьте порт и штатную службу SSH на роутере.",
+    "timeout": "Порт 22 не ответил через AmneziaWG. Проверьте доступ с адреса хаба на интерфейсе туннеля.",
+    "handshake": "Порт 22 ответил, но установить сеанс SSH не удалось. Проверьте, какая служба слушает порт.",
+    "method": "Сервер SSH не разрешил вход по паролю для этой учётной записи.",
+    "auth": "Вход по SSH не подтверждён. Проверьте права пользователя на доступ к командной строке.",
+    "unconfirmed": "Сеанс прервался при входе по SSH. Проверьте журнал роутера.",
+    "cli": "Вход по SSH выполнен. Панель не распознала консоль Keenetic. Команда не отправлена.",
+    "command": "Вход по SSH выполнен. Не получен полный ответ на show acme.",
+    "missing": "Вход по SSH выполнен. В ответе show acme нет однозначного имени действующего сертификата.",
+    "found": "Имя получено через SSH. Панель ещё не подтвердила доступ к RCI по HTTPS.",
+}
+
+_ERRORS = (OSError, EOFError, ValueError, RecursionError, InvalidToken, UnsupportedAlgorithm, paramiko.SSHException)
+
+
+class StepError(Exception):
+    """Only allow panel-defined codes out of a failed SSH exchange."""
+
+
+@contextmanager
+def step(code):
+    try:
+        yield
+    except _ERRORS as exc:
+        if code == "transport":
+            if isinstance(exc, ConnectionRefusedError):
+                code = "refused"
+            elif isinstance(exc, TimeoutError):
+                code = "timeout"
+        elif code == "unconfirmed":
+            if isinstance(exc, paramiko.BadAuthenticationType):
+                code = "method"
+            elif isinstance(exc, paramiko.AuthenticationException):
+                code = "auth"
+        raise StepError(code) from None
 
 
 def permission(peer, username, password):
@@ -35,7 +74,9 @@ def certificate_name(output):
     """Only take a validated certificate name, never a URL or arbitrary CLI text."""
     if len(output) > _LIMIT:
         return
-    text = output.decode("utf-8").strip()
+    text = _COLOR.sub(b"", output).decode("utf-8").strip()
+    if text.partition("\n")[0].strip() == "show acme":
+        text = text[len("show acme"):].strip()
     if text.startswith("{"):
         return wg_transport.acme_name(json.loads(text), allow_ndns=True)
     fields = {}
@@ -59,9 +100,12 @@ def read_prompt(channel):
         if not data:
             break
         buf.extend(data)
-        match = _PROMPT.search(buf)
-        if match and len(buf) <= _LIMIT:
-            return bytes(buf[:match.start()])
+        # Terminal colour sequences may span packets. Count raw bytes against the limit.
+        if len(buf) <= _LIMIT and b">" in buf:
+            plain = _COLOR.sub(b"", buf)
+            match = _PROMPT.search(plain)
+            if match:
+                return plain[:match.start()]
     raise ValueError("Missing or oversized CLI prompt")
 
 
@@ -80,7 +124,8 @@ def read_name(connection, current):
     # by its unique AmneziaWG key. No LAN, DNS, shell arguments, local keys or agent.
     with wg_transport.device_socket(peer.ip if settings.WG_LAN_SLOTS else None) as sock:
         sock.settimeout(2)
-        sock.connect((peer.ip, 22))
+        with step("transport"):
+            sock.connect((peer.ip, 22))
         deadline = Timer(9, stop, args=(sock,))
         deadline.daemon = True
         deadline.start()
@@ -88,21 +133,26 @@ def read_name(connection, current):
             with paramiko.Transport(sock) as transport:
                 transport.set_log_channel(_transport_log.name)
                 transport.banner_timeout = transport.auth_timeout = 3
-                transport.start_client(timeout=3)
-                transport.get_remote_server_key()  # Key exchange must have completed.
+                with step("handshake"):
+                    transport.start_client(timeout=3)
+                    transport.get_remote_server_key()
                 if (peer.tunnel[0] != "online" or not current.exists()):
                     raise OSError("Stale onboarding")
-                transport.auth_password(connection.username, decrypt_secret(connection.password[7:]), fallback=False)
-                if not transport.is_authenticated():
-                    return None
+                with step("unconfirmed"):
+                    transport.auth_password(connection.username, decrypt_secret(connection.password[7:]), fallback=False)
+                    if not transport.is_authenticated():
+                        raise StepError("unconfirmed")
                 notifications.login(peer.router, "Получение имени сертификата через SSH")
-                with transport.open_session(timeout=2) as channel:
+                with step("cli"), transport.open_session(timeout=2) as channel:
                     channel.settimeout(3)
                     channel.get_pty(term="dumb", width=160, height=100)
                     channel.invoke_shell()
                     read_prompt(channel)  # Only send a command to the native (config)> CLI.
-                    channel.sendall(b"show acme\r\n")
-                    return certificate_name(read_prompt(channel))
+                    with step("command"):
+                        channel.sendall(b"show acme\r\n")
+                        output = read_prompt(channel)
+                    with step("missing"):
+                        return certificate_name(output)
         finally:
             deadline.cancel()
 
@@ -126,10 +176,15 @@ def discover(connection):
     if not current.filter(wg_ssh_once=connection.wg_ssh_once).update(wg_ssh_once=""):
         raise OSError("Stale SSH permission")
     connection.wg_ssh_once = ""
+    name = None
+    current = current.filter(wg_ssh_once="")
     try:
-        name = read_name(connection, current.filter(wg_ssh_once=""))
-    except (OSError, EOFError, ValueError, RecursionError, InvalidToken, UnsupportedAlgorithm, paramiko.SSHException):
-        name = None
-    if not current.filter(wg_ssh_once="").exists():
+        with step("transport"):
+            name = read_name(connection, current)
+        result = "found" if name else "missing"
+    except StepError as exc:
+        result = exc.args[0]
+    if not current.update(wg_ssh_result=result):
         raise OSError("Stale onboarding")
+    connection.wg_ssh_result = result
     return name

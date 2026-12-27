@@ -275,7 +275,7 @@ def access(request, pk):
                 or not pending_profile(current).filter(
                     checked_at=current.checked_at, status="offline", diagnostic_message=current.diagnostic_message,
                     wg_setup_started__isnull=True).update(
-                        wg_ssh_once=permission(peer, current.username, current.password),
+                        wg_ssh_once=permission(peer, current.username, current.password), wg_ssh_result="",
                         wg_setup_started=timezone.now(), wg_retry_at=None, wg_retries=0,
                         status="unknown", diagnostic_message="", checked_at=None)):
             messages.error(request, "Подключение изменилось. Обновите карточку.")
@@ -496,7 +496,7 @@ def access(request, pk):
             revoke_shortcuts(peer)
             peer.firewall_http = profile["endpoint"].startswith("http://")
             peer.save(update_fields=["firewall_http"])
-            profile.update(status="unknown", checked_at=None, diagnostic_message="", wg_ssh_once="",
+            profile.update(status="unknown", checked_at=None, diagnostic_message="", wg_ssh_once="", wg_ssh_result="",
                            wg_auto_lan=None, wg_auto_http=not current and request.POST.get("wg_http") == "on",
                            wg_setup_started=None if verify else timezone.now(), wg_retries=0, wg_retry_at=None)
             if editing and not verify:
@@ -576,7 +576,7 @@ def rci(request, pk):
         current = getattr(peer, "rci", None)
         endpoint = f'{data["scheme"]}://{host}:{data["port"]}'
         profile = dict(
-            wg_tls_pin="", wg_quick_login=False, wg_auto_lan=None, wg_auto_http=False, wg_ssh_once="",
+            wg_tls_pin="", wg_quick_login=False, wg_auto_lan=None, wg_auto_http=False, wg_ssh_once="", wg_ssh_result="",
             name=peer.router.name, router=peer.router, method=Connection.Method.VPN,
             auth_method=data["auth_method"], username=data["username"],
             password="fernet$" + encrypt_secret(data["password"]), endpoint=endpoint,

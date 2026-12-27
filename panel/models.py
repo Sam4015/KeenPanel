@@ -262,6 +262,16 @@ class Connection(models.Model):
     wg_auto_http = models.BooleanField(default=False, editable=False)
     # Single-use permission bound to the initial tunnel and login. Blank on all legacy profiles.
     wg_ssh_once = models.CharField(max_length=64, blank=True, editable=False)
+    # A short local outcome only. The approval and the RCI error remain independent.
+    wg_ssh_result = models.CharField(max_length=16, blank=True, editable=False)
+
+    @property
+    def ssh_notice(self):
+        if self.wg_ssh_result and self.wg_tls_pin == "pending" and self.status == "offline":
+            from .wg_ssh import MESSAGES
+            return MESSAGES.get(self.wg_ssh_result, "")
+        return ""
+
     # First browser launch only. Existing profiles never opt in retrospectively.
     wg_quick_login = models.BooleanField(default=False, editable=False)
     name = models.CharField("Название подключения", max_length=100)

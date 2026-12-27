@@ -66,6 +66,7 @@
           {% include "panel/wg_guide.html" with on_card=True %}
         {% elif peer and wg_connection.status == "offline" %}
           <div class="wg-guide">
+            {% include "panel/wg_ssh_result.html" %}
             <strong>Туннель подключён, управление недоступно</strong>
             <small>{{ wg_connection.diagnostic_message }}</small>
           </div>
