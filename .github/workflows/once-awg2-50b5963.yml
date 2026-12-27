@@ -1,8 +1,8 @@
-name: Switch managed VPS to AmneziaWG after rollback test 8bf3936
+name: Switch managed VPS to AmneziaWG after rollback test 50b5963
 on:
   push:
     branches: [develop]
-    paths: ['.github/workflows/once-awg2-8bf3936.yml']
+    paths: ['.github/workflows/once-awg2-50b5963.yml']
 
 permissions:
   contents: read
@@ -17,7 +17,7 @@ jobs:
       github.repository == 'Sam4015/KeenWEBPANEL' &&
       github.actor == 'Sam4015' &&
       github.ref == 'refs/heads/develop' &&
-      github.event.before == '8bf393684c54688c3e1607e91271ce93e39a6846' &&
+      github.event.before == '50b596330f21f6f276cf706a3c2cbc834ef0b1c8' &&
       github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -31,7 +31,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: |
-          test "$(git rev-parse HEAD^)" = 8bf393684c54688c3e1607e91271ce93e39a6846
+          test "$(git rev-parse HEAD^)" = 50b596330f21f6f276cf706a3c2cbc834ef0b1c8
           git diff --exit-code HEAD^ HEAD -- panel manage.py settings.py wsgi.py requirements.txt deploy
           bash -n scripts/update.sh
           bash -n scripts/once-awg-install.sh
@@ -60,12 +60,11 @@ jobs:
             sudo env CURL_CA_BUNDLE="$CURL_CA_BUNDLE" ip netns exec keen-ci /usr/bin/python3 -I \
               scripts/once-awg2.py "$app" /etc/keen-hub-ci.env "$backup"
           }
-          sudo systemctl stop keen-wg-check.timer keen-wg-check.service
           db=/var/lib/keenetic-webpanel/data.sqlite3
           sudo runuser -u keenetic-webpanel -- python3 -I - "$db" <<'PYTEST'
           import sqlite3,sys
           with sqlite3.connect(sys.argv[1]) as db:
-              db.execute("UPDATE panel_wireguardpeer SET deleting=1,firewall_enabled=0 WHERE id=1")
+              db.execute("UPDATE panel_wireguardpeer SET deleting=1,firewall_enabled=0,firewall_checked_at=CURRENT_TIMESTAMP,firewall_message='Правило или привязка изменены.' WHERE id=1")
               db.execute("INSERT INTO panel_managedpermit(peer_id, label, device,source,destination,port,attached,fingerprint) VALUES(1,'orphan','Wireguard1','10.77.0.1','10.77.0.2',2222,1,'')")
           PYTEST
           sed -i '/Panel and workers verified/a\            raise RuntimeError("Simulated restart failure")' scripts/once-awg2.py
@@ -90,7 +89,7 @@ jobs:
     needs: verify
     if: >-
       github.run_attempt == 1 &&
-      github.event.before == '8bf393684c54688c3e1607e91271ce93e39a6846' &&
+      github.event.before == '50b596330f21f6f276cf706a3c2cbc834ef0b1c8' &&
       github.actor == 'Sam4015'
     runs-on: ubuntu-latest
     timeout-minutes: 15
