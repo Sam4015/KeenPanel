@@ -462,6 +462,20 @@ def pending_profile(connection):
         wg_auto_http=connection.wg_auto_http, wg_peer__firewall_http=peer.firewall_http)
 
 
+def pending_access(connection):
+    """Use the same verified SNI hint for enrollment and a password correction."""
+    peer = connection.wg_peer
+    lan = router_lan(peer, urlsplit(connection.endpoint))
+    if lan:
+        return connection.endpoint, read_peer_pin(peer, lan), None
+    from .wg_rejoin import recall
+    password = connection.auth_method == "digest"
+    hint = recall(connection) if password and connection.password.startswith("fernet$") else None
+    endpoint, pin = choose_access(peer, remembered=hint, wg_auto_lan=connection.wg_auto_lan,
+                                  wg_auto_http=connection.wg_auto_http and password)
+    return endpoint, pin, hint if hint and hint.endpoint == endpoint else None
+
+
 def enroll(connection, *, paired_name=None):
     if not connection.wg_peer_id or connection.wg_tls_pin != "pending":
         return
@@ -476,19 +490,10 @@ def enroll(connection, *, paired_name=None):
         if lan or not (DEVICE_NAME.fullmatch(paired_name) or NDNS_NAME.fullmatch(paired_name)):
             raise OSError("Invalid pairing")
         return f"https://{paired_name}:443", "", None
-    remembered = None
-    # Manual LAN profiles stay on that address. No tokens on automatic HTTP.
-    if lan:
-        endpoint, pin = connection.endpoint, read_peer_pin(peer, lan)
-    else:
-        from .wg_rejoin import recall
-        if connection.auth_method == "digest" and connection.password.startswith("fernet$"):
-            remembered = recall(connection)
-        endpoint, pin = choose_access(peer, remembered=remembered, wg_auto_lan=connection.wg_auto_lan,
-                                      wg_auto_http=connection.wg_auto_http and connection.auth_method == "digest")
+    endpoint, pin, remembered = pending_access(connection)
     if endpoint != connection.endpoint or not pin:
         # A change of address or protocol needs a successful RCI response.
-        return endpoint, pin, remembered if remembered and remembered.endpoint == endpoint else None
+        return endpoint, pin, remembered
     # Keep first-contact pinning for the original IP, even if login then fails.
     if not pending_profile(connection).update(wg_tls_pin=pin, wg_auto_http=False, wg_auto_lan=None):
         raise OSError("Stale enrollment")

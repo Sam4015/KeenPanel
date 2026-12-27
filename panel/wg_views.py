@@ -30,7 +30,7 @@ from .wg_auth import seal_credentials
 from .wg_firewall import FirewallError, peer_lock, pending, sync_firewalls
 from .wg_health import enqueue, enqueue_checks, refresh_apps, status_data
 from .wg_transport import (DEVICE_NAME, NDNS_NAME, HTTPPolicyDenied, HTTPUnavailable, ROUTER_MODES, SNI_MESSAGES, app_target, auto_endpoint,
-                           choose_access, initial_tls, lan_address, read_peer_pin, router_autologin, router_endpoint, router_lan,
+                           choose_access, initial_tls, lan_address, pending_access, pending_profile, read_peer_pin, router_autologin, router_endpoint, router_lan,
                            tls_diagnostic, valid_pin)
 from .wireguard import HubError, application_lan, client_config, synchronize
 
@@ -306,6 +306,8 @@ def access(request, pk):
         elif request.method == "GET" and "edit" in request.GET:
             requested = request.GET["edit"]
             editor = requested if editors.get(requested) else ""
+        elif context.get("sni_blocked") and can_name:
+            editor = "name"
         elif action == "password" or (not action and context["fix_login"]):
             editor = "login"
         elif pinned and (action in ("inspect", "replace") or context["inspect_pin"]):
@@ -381,12 +383,7 @@ def access(request, pk):
             try:
                 if editing:
                     if current.wg_tls_pin == "pending":
-                        lan = router_lan(peer, urlsplit(current.endpoint))
-                        if lan:
-                            endpoint, pin = current.endpoint, read_peer_pin(peer, lan)
-                        else:
-                            endpoint, pin = choose_access(peer, wg_auto_lan=current.wg_auto_lan,
-                                                          wg_auto_http=current.wg_auto_http)
+                        endpoint, pin, remembered = pending_access(current)
                     else:
                         endpoint, pin = current.endpoint, current.wg_tls_pin
                     profile.update(endpoint=endpoint, wg_tls_pin=pin)
@@ -428,11 +425,20 @@ def access(request, pk):
             except (OSError, ValueError) as error:
                 ok, detail = False, tls_diagnostic(error)
             if not ok:
+                context["fix_login"] = detail == WG_LOGIN_REFUSED
                 if named and detail == WG_LOGIN_REFUSED:
                     context["replace_login"] = True
                 if local and "403/0x1210" in detail and profile["endpoint"].startswith("http://"):
                     detail = "Роутер запретил HTTP через AmneziaWG (403/0x1210). Используйте HTTPS."
                 if detail in SNI_MESSAGES:
+                    if editing and current.wg_tls_pin == "pending":
+                        # Only the pre-login transport failed. Supersede an older 401
+                        # without storing the submitted credentials or changing polling.
+                        context["sni_blocked"] = True
+                        if current.diagnostic_message == WG_LOGIN_REFUSED and pending_profile(current).filter(
+                                status="offline", diagnostic_message=WG_LOGIN_REFUSED,
+                                checked_at=current.checked_at).update(diagnostic_message=detail):
+                            current.diagnostic_message = detail
                     context["need_domain"] = True
                     context["local_router"] = lan_address(peer.ip)
                     if local and request.POST.get("wg_http") and not request.POST.get("wg_lan"):
@@ -440,7 +446,7 @@ def access(request, pk):
                         if guide and guide["lan"]:
                             context["guide"] = dict(guide, tried_http=True)
                 messages.error(request, f"{detail} Старые настройки сохранены.")
-                if remembered:
+                if action == "remembered":
                     return redirect("router", pk=pk)
                 return show()
         with transaction.atomic():
@@ -459,14 +465,15 @@ def access(request, pk):
                     if shortcuts.count() != 1 or peer.apps.exclude(login_mode__in=ROUTER_MODES).filter(**address).exists():
                         messages.error(request, f"Порт {endpoint.port} занят другим приложением. Проверьте приложения в карточке. Настройки не изменены.")
                         return show()
-                    shortcuts.update(**address)
             elif current and current.wg_tls_pin:
                 # A password change must never reset a concurrently enrolled certificate.
                 profile.pop("wg_tls_pin")
                 profile["endpoint"] = current.endpoint
-            if remembered and not remembered.consume(current, automatic=False):
+            if remembered and not remembered.consume(current, automatic=action != "remembered"):
                 messages.error(request, "Запись устарела. Обновите карточку.")
                 return redirect("router", pk=pk)
+            if verify:
+                shortcuts.update(**address)
             revoke_shortcuts(peer)
             peer.firewall_http = profile["endpoint"].startswith("http://")
             peer.save(update_fields=["firewall_http"])

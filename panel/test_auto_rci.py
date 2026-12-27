@@ -423,6 +423,43 @@ class AutoRCITests(TestCase):
         self.assertTrue(self.client.get(self.access, secure=True).context["need_domain"])
         self.assertTrue(self.client.get(self.path, secure=True).context["pairing"])
 
+    @override_settings(WG_LAN_SLOTS=2, WG_LAN_IP="192.168.1.1")
+    def test_sni_and_http_policy_failure_supersedes_stale_login_refusal(self):
+        from .management.commands.check_status import WG_LOGIN_REFUSED
+        from .test_wg_upgrade import NAME, router_pair
+        self.create(wg_http="on")
+        self.online()
+        c = Connection.objects.get()
+        original = c.password
+        Connection.objects.update(status="offline", diagnostic_message=WG_LOGIN_REFUSED, checked_at=timezone.now())
+
+        def deny(handler):
+            handler.send_response(403)
+            handler.send_header("X-Detail", "0x1210")
+            handler.end_headers()
+
+        with router_pair() as (http, tls), patch.object(Keenetic, "do_GET", deny):
+            data = dict(access="password", wg_username="admin", wg_password="not-saved")
+            page = self.client.post(self.access, data, secure=True)
+            self.assertTrue(http.destinations and tls.destinations)
+            self.assertFalse(http.requests or tls.requests)  # No POST /auth on either listener.
+        self.assertContains(page, "403/0x1210")
+        self.assertNotContains(page, "HTTP 401")
+        self.assertNotContains(page, 'id="id_wg_password"')
+        self.assertContains(page, "Пароль в этой попытке")
+        self.assertEqual(page.context["editor"], "name")
+        c.refresh_from_db()
+        self.assertIn("0x1210", c.diagnostic_message)
+        self.assertEqual((c.password, c.wg_tls_pin), (original, "pending"))
+        self.assertNotContains(self.client.get(self.access + "?edit=overview", secure=True), "HTTP 401")
+        with router_pair() as (http, tls):
+            response = self.client.post(self.access, dict(access="domain", hostname=NAME), secure=True)
+            self.assertEqual(response.status_code, 302)
+            self.assertFalse(http.destinations)
+            self.assertEqual(set(tls.destinations), {(self.peer.ip, 443)})
+        c.refresh_from_db()
+        self.assertEqual((c.status, c.password, c.endpoint), ("online", original, f"https://{NAME}:443"))
+
     def test_first_login_with_link_san_does_not_need_http(self):
         self.create(wg_start="managed", wg_http="on")
         self.online()

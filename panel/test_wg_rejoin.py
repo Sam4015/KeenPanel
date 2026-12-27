@@ -60,6 +60,30 @@ class RejoinTests(TestCase):
         self.assertFalse(Connection.objects.exists() or Router.objects.exists() or WireGuardPeer.objects.exists())
         return old
 
+    def test_password_retry_uses_the_same_verified_name_as_first_handshake(self):
+        with tls_router(require_sni=True, hostname=NAME) as server:
+            self.retire()
+            new = self.add("Под другим именем")
+            server.expected_login = {"invalid": True}
+            tick()
+            new.refresh_from_db()
+            self.assertIn("401", new.diagnostic_message)
+            original = new.password
+            server.destinations.clear()
+            data = dict(access="password", wg_username="admin", wg_password="corrected")
+            url = self.path + "wg/access/"
+            self.assertContains(self.client.post(url, data, secure=True), "HTTP 401")
+            new.refresh_from_db()
+            self.assertEqual(new.password, original)
+            self.assertTrue(RouterCertificate.objects.exists())
+            server.expected_login = None
+            self.assertEqual(self.client.post(url, data, secure=True).status_code, 302)
+            new.refresh_from_db()
+            self.assertEqual((new.status, new.endpoint, new.wg_tls_pin), ("online", self.endpoint, ""))
+            self.assertEqual(set(server.destinations), {(self.peer.ip, 443)})
+            self.assertFalse(RouterCertificate.objects.exists())
+            self.assertEqual(decrypt_secret(new.password.removeprefix("fernet$")), "corrected")
+
     def test_repeat_new_ip_new_keys_no_http_and_one_use(self):
         with tls_router(require_sni=True, hostname=NAME) as server:
             old = self.retire()
@@ -187,6 +211,13 @@ class RejoinTests(TestCase):
             new.refresh_from_db()
             self.assertEqual((new.status, new.wg_tls_pin), ("offline", "pending"))
             self.assertIn("прежний сертификат", new.diagnostic_message)
+            original = new.password
+            data = dict(access="password", wg_username="admin", wg_password="not-saved")
+            self.client.post(self.path + "wg/access/", data, secure=True)
+            new.refresh_from_db()
+            self.assertEqual((new.password, new.wg_tls_pin), (original, "pending"))
+            self.assertFalse(server.requests)
+            self.assertEqual(set(server.destinations), {(self.peer.ip, 443)})
             self.assertTrue(RouterCertificate.objects.exists())
 
     def test_renamed_device_with_different_key_never_receives_password_or_http(self):

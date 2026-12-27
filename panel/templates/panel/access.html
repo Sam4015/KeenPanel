@@ -18,7 +18,7 @@
     {% elif editor == "login" %}
       <form method="post" class="form-card">{% csrf_token %}
         {% if wg_connection %}
-          {% if fix_login %}<strong>Роутер отклонил данные входа.</strong>{% endif %}
+          {% if fix_login %}<strong>При предыдущей проверке роутер отклонил вход (HTTP 401).</strong>{% endif %}
           <small>Проверим новые данные перед сохранением. После сохранения автовход потребуется включить заново.</small>
         {% endif %}
         {{ login.as_p }}
@@ -31,6 +31,7 @@
     {% elif editor == "address" %}
       {% include "panel/ip_access.html" %}
     {% elif editor == "name" %}
+      {% if sni_blocked %}<p>Пароль в этой попытке не проверялся. Оставьте «Только HTTPS» и укажите имя сертификата роутера. Панель проверит его через туннель с сохранёнными данными входа.</p>{% endif %}
       {% include "panel/wg_certificate_name.html" %}
     {% elif editor == "certificate" %}
       <form method="post">{% csrf_token %}
