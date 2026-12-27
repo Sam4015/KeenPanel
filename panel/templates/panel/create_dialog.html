@@ -10,7 +10,7 @@
     {{ form.non_field_errors }}
     {% if wg_available %}
       <input hidden type="radio" name="via" value="wg"{% if not form.errors %} checked{% endif %}>
-      <small data-vpn-label>WireGuard · без ввода домена</small>
+      <small data-vpn-label>AmneziaWG 2.0 · без ввода домена</small>
     {% endif %}
     <input hidden type="radio" name="via" value="https"{% if not wg_available or form.errors %} checked{% endif %}>
     <label for="{{ form.name.id_for_label }}">Имя клиента</label>
@@ -19,7 +19,7 @@
       {% include "panel/wg_entry.html" with login=wg_login_form choices=wg_local_form new_client=True %}
     {% endif %}
     <fieldset data-https-fields{% if wg_available %} hidden disabled{% endif %}>
-      {% if wg_available %}<button type="button" class="back-link" data-to-wg>← Вернуться к WireGuard</button>{% endif %}
+      {% if wg_available %}<button type="button" class="back-link" data-to-wg>← Вернуться к AmneziaWG</button>{% endif %}
       {{ form.method }}
       <p>{{ form.endpoint.label_tag }}{{ form.endpoint }}{{ form.endpoint.errors }}</p>
       <p>{{ form.auth_method.label_tag }}{{ form.auth_method }}{{ form.auth_method.errors }}</p>

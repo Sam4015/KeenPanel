@@ -112,7 +112,7 @@ def save_session(host_id, values):
 
 
 class PeerResolver(AbstractResolver):
-    """Use the certificate name for TLS and Host, always dial the numeric WireGuard IP."""
+    """Use the certificate name for TLS and Host, always dial the numeric AmneziaWG IP."""
     def __init__(self, peer_ip):
         self.peer_ip = peer_ip
 
@@ -132,7 +132,7 @@ class RouterFingerprint(Fingerprint):
         try:
             if not tls or not secrets.compare_digest(
                     fingerprint(tls.getpeercert(binary_form=True)), self.fingerprint.hex()):
-                raise ssl.SSLCertVerificationError("WireGuard certificate changed")
+                raise ssl.SSLCertVerificationError("AmneziaWG certificate changed")
         except Exception:
             transport.close()
             raise
@@ -165,7 +165,7 @@ class ProbeResult:
 async def probe(app):
     """Check reachability without sending credentials or following redirects."""
     if not app.peer.enabled:
-        return ProbeResult(False, "WireGuard отключён.")
+        return ProbeResult(False, "AmneziaWG отключён.")
     if not app.peer.registered:
         return ProbeResult(False, "Подключение не зарегистрировано на хабе.")
     try:
@@ -193,8 +193,8 @@ async def probe(app):
         if exc.errno == errno.ECONNREFUSED:
             return ProbeResult(False, "Соединение отклонено. Проверьте порт приложения.")
         if exc.errno in (errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ENODEV, errno.EADDRNOTAVAIL):
-            return ProbeResult(False, "Адрес недоступен через WireGuard. Проверьте маршрут.")
-        return ProbeResult(False, "Ошибка соединения через WireGuard.")
+            return ProbeResult(False, "Адрес недоступен через AmneziaWG. Проверьте маршрут.")
+        return ProbeResult(False, "Ошибка соединения через AmneziaWG.")
     except ClientError:
         return ProbeResult(False, "Не удалось получить ответ HTTP. Проверьте протокол и порт.")
 
@@ -351,7 +351,7 @@ async def gateway(request):
     except asyncio.TimeoutError:
         return web.Response(status=502, headers=SECURITY, text=(
             "Приложение не ответило вовремя. Проверьте его адрес и порт, а также раздел "
-            "«WireGuard → Межсетевой экран» в карточке клиента."
+            "«AmneziaWG → Межсетевой экран» в карточке клиента."
         ))
     except (ClientError, OSError, ValueError, CookieError):
         return web.Response(status=502, headers=SECURITY,

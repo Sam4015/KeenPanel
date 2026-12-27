@@ -66,7 +66,7 @@ def match(source, rows, opener):
         return
     device, row = devices[other.ip][0]
     wg = row.get("wireguard")
-    # Some versions omit WireGuard details in the list. Read exactly one
+    # Some versions omit AmneziaWG details in the list. Read exactly one
     # matching interface with this session, without opening another login.
     if wg is None or (isinstance(wg, dict) and "public-key" not in wg):
         try:
@@ -105,4 +105,4 @@ def finish(source, target, refresh):
         return
     except (OSError, ValueError, HubError, InvalidToken, http.client.HTTPException) as error:
         # The original card succeeded independently. Do not log endpoints or credentials.
-        logger.warning("Skipped WireGuard pairing (%s)", type(error).__name__)
+        logger.warning("Skipped AmneziaWG pairing (%s)", type(error).__name__)

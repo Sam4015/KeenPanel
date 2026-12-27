@@ -7,7 +7,7 @@
   <div class="card hero"><div class="row"><span class="symbol">{{ user.username|first|upper }}</span><div><h2>{{ user.username }}</h2><small>Учётная запись</small></div></div></div>
   {% if wg_capacity %}
     <section class="card" aria-labelledby="wg-capacity">
-      <div class="section-title"><h2 id="wg-capacity">WireGuard</h2>
+      <div class="section-title"><h2 id="wg-capacity">AmneziaWG</h2>
         <span class="state {% if wg_capacity.free %}online{% else %}offline{% endif %}">Свободно {{ wg_capacity.free }} из {{ wg_capacity.total }}</span>
       </div>
       <div class="metrics">
@@ -27,7 +27,7 @@
       <small>После удаления клиента место освобождается через 15 минут. При удалении только туннеля оно остаётся за клиентом.</small>
     </section>
   {% elif wg_capacity_error %}
-    <div class="card warning">WireGuard · {{ wg_capacity_error }}</div>
+    <div class="card warning">AmneziaWG · {{ wg_capacity_error }}</div>
   {% endif %}
   <div class="card actions">
     <a href="{% url 'change_password' %}"><svg><use href="#i-lock"/></svg>Изменить пароль</a>

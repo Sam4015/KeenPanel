@@ -12,7 +12,7 @@
     </div>
     {{ login.wg_password }}{{ login.wg_password.errors }}
   </fieldset>
-  <small data-login-notice><span data-access-summary>Сначала HTTPS. Резервный HTTP — только внутри WireGuard.</span></small>
+  <small data-login-notice><span data-access-summary>Сначала HTTPS. Резервный HTTP — только внутри AmneziaWG.</span></small>
   <small data-rule-notice>Разрешим хабу доступ к приложениям и попробуем закрыть внешний HTTP по IPv4. Запрет сохранится после удаления клиента.</small>
   <small data-login-only hidden>Пароль для автовхода хранится в зашифрованном виде. Правила роутера останутся без изменений.</small>
   <small data-tunnel-only hidden>Управление можно подключить позже в карточке.</small>
@@ -28,11 +28,11 @@
     <fieldset data-wg-manual>
       <label class="app-toggle">
         <input type="checkbox" name="wg_http" id="{{ choices.wg_http.id_for_label }}" autocomplete="off"{% if not choices.is_bound or choices.wg_http.value %} checked{% endif %}>
-        <span>Разрешить резервный HTTP внутри WireGuard</span>
+        <span>Разрешить резервный HTTP внутри AmneziaWG</span>
       </label>
       {{ choices.errors }}
     </fieldset>
-    {% if new_client %}<button type="button" class="text-btn" data-to-https>Другой способ · HTTPS без WireGuard</button>{% endif %}
+    {% if new_client %}<button type="button" class="text-btn" data-to-https>Другой способ · HTTPS без AmneziaWG</button>{% endif %}
   </details>
   <button type="submit" class="primary wide" name="wg_start" value="managed" data-allow-rules>Создать и скачать конфиг <svg aria-hidden="true"><use href="#i-down"/></svg></button>
 </fieldset>

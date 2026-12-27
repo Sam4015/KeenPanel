@@ -362,7 +362,7 @@ input:is([type=checkbox],[type=radio]) { width:20px; height:20px; flex:none; mar
   .chart-body li { gap:5px }
 }
 
-/* WireGuard setup and live status */
+/* AmneziaWG setup and live status */
 .wg-setup,.setup-note { padding:14px; border-radius:14px; background:var(--bg); margin-bottom:14px }
 .wg-setup p { margin:6px 0 }
 .wg-setup .primary { margin-top:14px }
@@ -388,7 +388,7 @@ input:is([type=checkbox],[type=radio]) { width:20px; height:20px; flex:none; mar
 .local-access [data-ip-choices] .app-toggle small { display:block; font-weight:400 }
 
 
-/* WireGuard onboarding */
+/* AmneziaWG onboarding */
 [data-wg-intro] fieldset,[data-https-fields] { min-width:0 }
 [data-wg-intro]>small,[data-vpn-label] { margin-top:8px }
 .wg-more { margin:8px 0 12px; border-block:1px solid var(--line) }

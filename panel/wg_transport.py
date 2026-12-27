@@ -1,4 +1,4 @@
-"""Pin WireGuard RCI sockets to the router, independently of the TLS name."""
+"""Pin AmneziaWG RCI sockets to the router, independently of the TLS name."""
 import hashlib
 import http.client
 import json
@@ -26,14 +26,14 @@ def target(peer, scheme, port, lan_ip="", *, application=False):
     if (not settings.WG_ENDPOINT or not peer.enabled or not peer.registered
             or not net[1] < ip_address(peer.ip) < net.broadcast_address
             or scheme not in ("http", "https") or not 1 <= port <= 65535):
-        raise OSError("WireGuard target unavailable")
+        raise OSError("AmneziaWG target unavailable")
     try:
         slot(peer.ip)
         if lan_ip and (not settings.WG_LAN_SLOTS or
                        lan_ip != (application_lan(peer) if application else settings.WG_LAN_IP)):
             raise OSError("Unregistered LAN target")
     except HubError:
-        raise OSError("Invalid WireGuard slot") from None
+        raise OSError("Invalid AmneziaWG slot") from None
     return f"{scheme}://{lan_ip or peer.ip}:{port}"
 
 
@@ -130,7 +130,7 @@ def device_socket(peer_ip=None):
         try:
             index = slot(peer_ip)
         except (HubError, ValueError):
-            raise OSError("Invalid WireGuard lease") from None
+            raise OSError("Invalid AmneziaWG lease") from None
         if index:
             device = f"kwg-lan-{index}"
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -153,7 +153,7 @@ def valid_pin(value):
 
 
 def pin_context():
-    # Trust is derived from the authenticated WireGuard peer and exact leaf
+    # Trust is derived from the authenticated AmneziaWG peer and exact leaf
     # fingerprint, not public DNS. No HTTP bytes until connect() checks the pin.
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.check_hostname = False
@@ -169,16 +169,16 @@ def fingerprint(der):
 
 
 SNI_REQUIRED = "Keenetic требует имя сертификата (SNI). В настройках доступа проверьте другой IP или укажите имя сертификата."
-SNI_HTTP_DENIED = "Роутер не сообщил имя сертификата (SNI) и запретил HTTP через WireGuard (403/0x1210)."
-LEGACY_SNI_HTTP_DENIED = "HTTPS требует имя сертификата (SNI). Роутер запретил HTTP через WireGuard (403/0x1210). Укажите имя сертификата."
+SNI_HTTP_DENIED = "Роутер не сообщил имя сертификата (SNI) и запретил HTTP через AmneziaWG (403/0x1210)."
+LEGACY_SNI_HTTP_DENIED = "HTTPS требует имя сертификата (SNI). Роутер запретил HTTP через AmneziaWG (403/0x1210). Укажите имя сертификата."
 REJOIN_FAILED = "Не удалось подтвердить прежний сертификат. Проверьте, тот ли это роутер."
 SNI_DENIALS = (SNI_HTTP_DENIED, LEGACY_SNI_HTTP_DENIED)
 SNI_MESSAGES = (SNI_REQUIRED, *SNI_DENIALS, "Keenetic требует имя сертификата (SNI). Откройте настройки доступа и укажите домен роутера.")
 
 
 TLS_REFUSED = "Роутер отклонил соединение на порту 443. Проверьте порт HTTPS в службах управления."
-TLS_TIMEOUT = "Истекло время ожидания HTTPS на порту 443. Проверьте маршрут и правила WireGuard."
-HTTP_DENIED = "Роутер запретил HTTP через WireGuard (403/0x1210). Проверьте «Пользователи и доступ» и настройки HTTPS."
+TLS_TIMEOUT = "Истекло время ожидания HTTPS на порту 443. Проверьте маршрут и правила AmneziaWG."
+HTTP_DENIED = "Роутер запретил HTTP через AmneziaWG (403/0x1210). Проверьте «Пользователи и доступ» и настройки HTTPS."
 HTTP_UNAVAILABLE = "HTTPS недоступен. Роутер не подтвердил возможность входа по HTTP. Проверьте доступ из туннеля."
 
 
@@ -194,14 +194,14 @@ def tls_diagnostic(error):
         return TLS_REFUSED
     if isinstance(error, TimeoutError):
         return TLS_TIMEOUT
-    return "Не удалось получить сертификат через WireGuard. Проверьте доступ к HTTPS на порту 443."
+    return "Не удалось получить сертификат через AmneziaWG. Проверьте доступ к HTTPS на порту 443."
 
 
 def peer_certificate(peer, hostname, timeout, lan=""):
     """TLS handshake only. No credentials, proxy, DNS, HTTP or redirects."""
     if (peer.deleting or peer.tunnel[0] != "online"
             or target(peer, "https", 443, lan) != auto_endpoint(peer, lan)):
-        raise OSError("Waiting for WireGuard")
+        raise OSError("Waiting for AmneziaWG")
     with (device_socket(peer.ip) if settings.WG_LAN_SLOTS else device_socket()) as sock:
         sock.settimeout(timeout)
         sock.connect((lan or peer.ip, 443))
@@ -469,7 +469,7 @@ def enroll(connection, *, paired_name=None):
     lan = router_lan(peer, urlsplit(connection.endpoint))
     if (peer.deleting or peer.router_id != connection.router_id or connection.endpoint != auto_endpoint(peer, lan)
             or peer.tunnel[0] != "online"):
-        raise OSError("Waiting for WireGuard")
+        raise OSError("Waiting for AmneziaWG")
     if not pending_profile(connection).exists():
         raise OSError("Stale enrollment")
     if paired_name:
@@ -507,7 +507,7 @@ class PinnedHTTPS(http.client.HTTPSConnection):
         try:
             actual = fingerprint(self.sock.getpeercert(binary_form=True))
             if not secrets.compare_digest(actual, self.pin):
-                raise ssl.SSLCertVerificationError("WireGuard certificate changed")
+                raise ssl.SSLCertVerificationError("AmneziaWG certificate changed")
         except Exception:
             self.close()
             raise
@@ -529,7 +529,7 @@ class VerifiedHTTPS(http.client.HTTPSConnection):
             key = hashlib.sha256(public).hexdigest()
             expected = self.handler.expected_key
             if expected and not secrets.compare_digest(expected, key):
-                raise ssl.SSLCertVerificationError("WireGuard TLS identity changed")
+                raise ssl.SSLCertVerificationError("AmneziaWG TLS identity changed")
             self.handler.verified_key = key
         except Exception:
             self.close()
@@ -546,7 +546,7 @@ class PeerHandler(HTTPSHandler, HTTPHandler):
         self.expected_key = expected_key
         self.verified_key = ""
         if expected_key and (pin or self.origin.scheme != "https" or self.origin.port != 443):
-            raise OSError("Invalid WireGuard TLS recovery")
+            raise OSError("Invalid AmneziaWG TLS recovery")
         self.destination = peer_ip
         if self.origin.hostname != peer_ip and self.origin.hostname == lan_address(peer_ip):
             self.destination = self.origin.hostname
@@ -561,7 +561,7 @@ class PeerHandler(HTTPSHandler, HTTPHandler):
 
     def http_open(self, request):
         if request.type != self.origin.scheme or request.host != self.origin.netloc:
-            raise OSError("Unexpected WireGuard origin")
+            raise OSError("Unexpected AmneziaWG origin")
         return self.do_open(self.connection, request)
 
     https_open = http_open
@@ -584,9 +584,9 @@ class PeerHandler(HTTPSHandler, HTTPHandler):
 
     def connect_peer(self, address, timeout, source_address):
         if address != (self.origin.hostname, self.origin.port) or ip_address(self.peer_ip) not in network():
-            raise OSError("Unexpected WireGuard destination")
+            raise OSError("Unexpected AmneziaWG destination")
         if self.destination != self.peer_ip and self.destination != lan_address(self.peer_ip):
-            raise OSError("WireGuard LAN isolation changed")
+            raise OSError("AmneziaWG LAN isolation changed")
         sock = device_socket(self.peer_ip) if settings.WG_LAN_SLOTS else device_socket()
         try:
             sock.settimeout(min(timeout, 8))
@@ -608,7 +608,7 @@ def outside_hub(address, timeout, source_address):
             return socket.create_connection(addr[:2], timeout, source_address)
         except OSError:
             continue
-    raise OSError("No reachable address outside WireGuard")
+    raise OSError("No reachable address outside AmneziaWG")
 
 
 class ExternalHTTPS(http.client.HTTPSConnection):
@@ -631,7 +631,7 @@ def handlers(endpoint, peer_ip=None, pin="", expected_key=""):
     if peer_ip is not None:
         return [ProxyHandler({}), PeerHandler(endpoint, peer_ip, pin, expected_key), NoRedirect()]
     if endpoint.startswith("http://"):
-        raise OSError("HTTP requires a WireGuard peer")
+        raise OSError("HTTP requires a AmneziaWG peer")
     if settings.WG_ENDPOINT:
         return [ProxyHandler({}), ExternalHandler(context=ssl.create_default_context()), NoRedirect()]
     return [HTTPSHandler(context=ssl.create_default_context())]

@@ -1,4 +1,4 @@
-"""Integration with the isolated WireGuard hub and local Keenetic HTTP/TLS fixture."""
+"""Integration with the isolated AmneziaWG hub and local Keenetic HTTP/TLS fixture."""
 from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory

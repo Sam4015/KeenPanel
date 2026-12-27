@@ -2,33 +2,33 @@
   {% if guide.sni and guide.tried_http %}
     <strong>Для HTTPS нужно имя сертификата</strong>
     {% if guide.denied %}
-      <small>Роутер не сообщил имя сертификата и запретил HTTP через WireGuard. Пароль ещё не проверялся.</small>
+      <small>Роутер не сообщил имя сертификата и запретил HTTP через AmneziaWG. Пароль ещё не проверялся.</small>
     {% else %}
       <small>Роутер не сообщил имя до входа. Подключиться по HTTP не удалось.</small>
     {% endif %}
     {% if on_card %}
-      <small>Панель проверила доступные способы входа. Настройки доступны в разделе «Подключения → WireGuard → Доступ к роутеру».</small>
+      <small>Панель проверила доступные способы входа. Настройки доступны в разделе «Подключения → AmneziaWG → Доступ к роутеру».</small>
     {% endif %}
   {% elif guide.denied %}
     <strong>Роутер запретил HTTP через туннель</strong>
-    <small>Проверьте «Пользователи и доступ» и правила на интерфейсе WireGuard. Не открывайте HTTP из интернета.</small>
+    <small>Проверьте «Пользователи и доступ» и правила на интерфейсе AmneziaWG. Не открывайте HTTP из интернета.</small>
   {% elif guide.tried_http %}
     <strong>Не удалось подключиться по IP туннеля</strong>
-    <small>Проверьте порты управления и разрешения на интерфейсе WireGuard.</small>
+    <small>Проверьте порты управления и разрешения на интерфейсе AmneziaWG.</small>
   {% else %}
     <strong>{% if guide.sni %}Для HTTPS нужно имя сертификата{% else %}HTTPS по IP туннеля недоступен{% endif %}</strong>
     <small>Можно проверить HTTP по адресу {{ peer.ip }}. Трафик останется в зашифрованном туннеле. После входа панель попробует получить имя сертификата и перейти на HTTPS.</small>
     <form method="post" action="{% url 'wg_access' router.pk %}">{% csrf_token %}
       <input type="hidden" name="binding" value="{{ guide.binding }}">
       <input type="hidden" name="access" value="local">
-      <button class="primary wide" name="wg_http" value="on">Разрешить HTTP внутри WireGuard</button>
+      <button class="primary wide" name="wg_http" value="on">Разрешить HTTP внутри AmneziaWG</button>
     </form>
   {% endif %}
   {% if guide.tried_http and not on_card %}
     <form method="post" action="{% url 'wg_access' router.pk %}">{% csrf_token %}
       <input type="hidden" name="binding" value="{{ guide.binding }}">
       <input type="hidden" name="access" value="local">
-      <button class="secondary wide" name="wg_http" value="on">Проверить повторно через WireGuard</button>
+      <button class="secondary wide" name="wg_http" value="on">Проверить повторно через AmneziaWG</button>
     </form>
   {% endif %}
   {% if guide.lan and not on_card %}

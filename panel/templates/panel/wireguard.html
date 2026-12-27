@@ -9,12 +9,12 @@
     </div>
     {% if wg_connection %}
       {% if wg_connection.wg_auto_lan or wg_connection.wg_auto_http %}
-        <small>Автоподбор RCI через WireGuard · {{ peer.ip }}{% if wg_connection.wg_auto_lan %} и {{ wg_connection.wg_auto_lan }}{% endif %} · {% if wg_connection.wg_auto_http %}сначала HTTPS, затем HTTP{% else %}только HTTPS{% endif %}</small>
+        <small>Автоподбор RCI через AmneziaWG · {{ peer.ip }}{% if wg_connection.wg_auto_lan %} и {{ wg_connection.wg_auto_lan }}{% endif %} · {% if wg_connection.wg_auto_http %}сначала HTTPS, затем HTTP{% else %}только HTTPS{% endif %}</small>
       {% else %}
-        <small>RCI через WireGuard · {{ rci_destination }}. Для входа через туннель браузер использует поддомен панели.</small>
+        <small>RCI через AmneziaWG · {{ rci_destination }}. Для входа через туннель браузер использует поддомен панели.</small>
       {% endif %}
     {% endif %}
-    {% if not peer.handshake %}<p class="muted" data-before-join>{% if wg_network %}Перед импортом проверьте, что {{ wg_network }} не пересекается с локальными сетями и другими VPN роутера. {% endif %}Импортируйте файл в WireGuard на Keenetic и включите соединение. Храните файл как пароль.</p>{% endif %}
+    {% if not peer.handshake %}<p class="muted" data-before-join>{% if wg_network %}Перед импортом проверьте, что {{ wg_network }} не пересекается с локальными сетями и другими VPN роутера. {% endif %}Для импорта нужен AWG Manager или штатная поддержка AmneziaWG 2.0. Храните файл как пароль.</p>{% endif %}
     <div class="wg-actions">
       {% if not show_import %}{% include "panel/download.html" %}{% endif %}
       <form method="post" action="{% url 'wg_action' router.pk 'refresh' %}">{% csrf_token %}<button class="secondary">Проверить туннель</button></form>
@@ -29,10 +29,10 @@
         <form method="post" action="{% url 'wg_action' router.pk 'enable' %}">{% csrf_token %}<button class="secondary">Включить</button></form>
       {% endif %}
       <form method="post" action="{% url 'wg_action' router.pk 'rotate' %}" onsubmit="return window.confirm('Отозвать ключ? Потребуется импорт нового файла.')">{% csrf_token %}<button class="secondary" name="confirm" value="rotate">Перевыпустить</button></form>
-      <button type="button" class="danger-button" aria-haspopup="dialog" data-modal="delete-tunnel">Удалить WireGuard</button>
+      <button type="button" class="danger-button" aria-haspopup="dialog" data-modal="delete-tunnel">Удалить AmneziaWG</button>
     </div>
     <dialog id="delete-tunnel" aria-labelledby="delete-tunnel-title">
-      <h2 id="delete-tunnel-title">Удалить WireGuard?</h2>
+      <h2 id="delete-tunnel-title">Удалить AmneziaWG?</h2>
       <p>{{ router.name }} · {{ peer.ip }}</p>
       {% if peer.firewall_enabled or peer.permits.exists %}
         {% include "panel/connection_firewall.html" %}
@@ -42,14 +42,14 @@
         <form method="post" class="client-dialog-actions" action="{% url 'wg_action' router.pk 'delete' %}">
           {% csrf_token %}
           <button type="button" class="secondary" data-dismiss autofocus>Отмена</button>
-          <button type="submit" class="danger-button" name="confirm" value="delete">Удалить WireGuard</button>
+          <button type="submit" class="danger-button" name="confirm" value="delete">Удалить AmneziaWG</button>
         </form>
       {% endif %}
     </dialog>
     </details>
     <details class="wg-firewall" id="wg-firewall"{% if not peer.firewall_enabled and peer.permits.exists %} open{% endif %}>
       <summary>Межсетевой экран · {% if peer.firewall_enabled %}автоматически{% elif peer.permits.exists %}ожидается отзыв{% else %}вручную{% endif %}</summary>
-      <p class="muted">Разрешать TCP только с адреса хаба через WireGuard к портам всех текущих и новых приложений. Сверка при изменениях и каждые 180 минут. Ручные правила сохраняются.</p>
+      <p class="muted">Разрешать TCP только с адреса хаба через AmneziaWG к портам всех текущих и новых приложений. Сверка при изменениях и каждые 180 минут. Ручные правила сохраняются.</p>
       {% if peer.wan_guard %}
         <p><strong>Внешний доступ · IPv4</strong></p>
         {% if peer.wan_http_only %}

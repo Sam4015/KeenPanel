@@ -30,15 +30,16 @@ BOOT = ("keen-wg.service", "keen-wg-sync.socket", *TIMER_UNITS)
 # Only install the reviewed helper and units. Do not execute code from the
 # application's working directory with administrator privileges.
 FILES = {
-    "keen-wg-onboard.service": "bcd3d596af5090b35e75d8e33b3d34e863e09cd59449e4009afabf7f483a4d35",
-    "hub.py": "4079a645db267f743fb815721f2a4673188dcb7e00e130962e081dcbb9e12f2f",
+    "awg2.py": "a8be04c8fcdf4314ad476dba9ad737d706d3470acd7f0736699db63ffc2666f8",
+    "keen-wg-onboard.service": "3740f952977adc9c5428e9416f8ac74f0e204c88ec1d516d14463be542aea60e",
+    "hub.py": "40c4c3701b35999900eebdcaaffa6e78410dab1f83bea72dacb908cb811d65b0",
     "keen-wg-check.service": "fd1c8b90338d50e2bbbc8c26cb792734b74e4ad21d745fec4c5df611b507f45a",
     "keen-wg-check.timer": "f8c1584aef10d7ccadcc00fabbb538cf9e72a2432e093f2ae465467365209b6c",
     "keen-wg-refresh.service": "bd7cdcb9ce50219393797335b547c99412941c32b1c23666952b9a0ddc8c152b",
     "keen-wg-refresh.timer": "9fe6b99810ffa19e4bc9d5217327733a0c7bea95fcf3a2fbe9fc9f13b4c9135c",
     "keen-wg-sync.socket": "6834cc97341da0b12eff4772448a2cf2dcc36a9bc536bf30d1e6cc868d0636fd",
     "keen-wg-sync@.service": "f15a1cf5f1c97af8da0327a0e690db69054ec126f5946741b4db5e8b6fe5712f",
-    "keen-wg.service": "5fd58746922d650ed44b6154cbe5383ec266f5d68bb177cfd25b39c673dd42f5",
+    "keen-wg.service": "8bd8ceeda629281a57e6f8c32414b4ed743ddab18e5fe4710793decbdd77288e",
 }
 
 
@@ -85,7 +86,7 @@ def layout(migrate_root):
     require(venv is not None, "Не найдено окружение Python.")
     require((app / "panel/migrations/0012_wireguard.py").is_file(), "Сначала обновите панель.")
     require(not re.search(rb"(?m)^\s*(export\s+)?WG_", Path(env).read_bytes()),
-            "В окружении уже есть параметры WireGuard.")
+            "В окружении уже есть параметры AmneziaWG.")
     print(f"Панель {app}, пользователь {user}, окружение {env}", flush=True)
     return app, user, group, env, venv
 
@@ -110,7 +111,7 @@ def network_check(network, port):
 
 def units(files, user, group, env, app, venv):
     for name, template in files.items():
-        if name == "hub.py":
+        if name in ("hub.py", "awg2.py"):
             continue
         if name == "keen-wg-sync.socket":
             template = template.replace("SocketGroup=keenetic-webpanel\nSocketMode=0660",
@@ -289,9 +290,11 @@ def activate_apps(args, app, user, group, env, venv):
     with socket.socket() as test:
         test.bind(("127.0.0.1", 9187))
     hub_env, panel_env, helper = CONF / "hub.env", CONF / "panel.env", LIB / "hub.py"
-    for path in (hub_env, panel_env, helper):
+    for path in (hub_env, panel_env, helper, LIB / "awg2.py"):
         require(path.is_file() and not path.is_symlink() and path.stat().st_uid == 0
                 and not path.stat().st_mode & 0o077, f"Проверьте владельца и права {path}.")
+    require(hashlib.sha256((LIB / "awg2.py").read_bytes()).hexdigest() == FILES["awg2.py"],
+            "Версия профиля AmneziaWG на хабе отличается.")
     base = f"WG_NETWORK={args.network}\nWG_PORT={args.port}\n"
     require(hub_env.read_text() == base and panel_env.read_text() == base + f"WG_ENDPOINT={args.host}\n",
             "Настройки отличаются от исходной активации. Проверьте host, --network и --port.")
@@ -310,7 +313,7 @@ def activate_apps(args, app, user, group, env, venv):
         require(not Path(f"/sys/class/net/kwg-lan-{i}").exists(), "Занято имя интерфейса.")
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
             probe.bind(("0.0.0.0", args.port + i))
-    for line in run("wg", "show", "wg-panel", "allowed-ips").splitlines():
+    for line in run("awg", "show", "wg-panel", "allowed-ips").splitlines():
         _, addr = line.split()
         require(addr == f"{net[2]}/32" or (args.move_peers and addr in
                 {f"{net[i+2]}/32" for i in range(slots)}),
@@ -401,6 +404,10 @@ def activate(args):
         r"(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z][a-zA-Z0-9-]*[a-zA-Z0-9]", args.host
     ), "Укажите полное доменное имя панели.")
     require(shutil.which("systemd-creds"), "Нужен systemd-creds.")
+    require(shutil.which("awg") and (Path("/sys/module/amneziawg").is_dir() or
+            (shutil.which("modinfo") and subprocess.run(["modinfo", "-n", "amneziawg"],
+             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0)),
+            "Установите инструменты awg и модуль amneziawg для текущего ядра с поддержкой 2.0.")
     app, user, group, env, venv = layout(args.migrate_root)
     if args.apps_domain is not None:
         return activate_apps(args, app, user, group, env, venv)
@@ -417,8 +424,7 @@ def activate(args):
     print(f"Предварительные проверки пройдены. {args.host}:{args.port}/udp, сеть {args.network}", flush=True)
     if args.check:
         return
-    packages = [pkg for exe, pkg in (("wg", "wireguard-tools"), ("nft", "nftables"))
-                if not shutil.which(exe)]
+    packages = [] if shutil.which("nft") else ["nftables"]
     if source and not shutil.which("setfacl"):
         packages.append("acl")
     if packages:
@@ -429,6 +435,7 @@ def activate(args):
     try:
         CONF.mkdir(mode=0o700)
         LIB.mkdir(mode=0o700)
+        state.write(LIB / "awg2.py", files["awg2.py"])
         state.write(LIB / "hub.py", files["hub.py"])
         hub_env = f"WG_NETWORK={args.network}\nWG_PORT={args.port}\n"
         state.write(CONF / "hub.env", hub_env)
@@ -436,7 +443,7 @@ def activate(args):
         credential = CONF / "hub.cred"
         state.created.append(credential)
         run("systemd-creds", "encrypt", "--with-key=host", "--name=hub.key", "-", str(credential),
-            data=(run("wg", "genkey") + "\n").encode())
+            data=(run("awg", "genkey") + "\n").encode())
         for path, template in services:
             state.write(path, template, 0o644)
         run("systemctl", "daemon-reload")
@@ -448,7 +455,7 @@ def activate(args):
         run("systemctl", "start", "keen-wg-sync.socket")
         run("systemctl", "start", "keen-wg-refresh.service")
         run("systemctl", "start", "keen-wg-check.service")
-        require(run("wg", "show", "wg-panel", "listen-port") == str(args.port), "Проверка порта не прошла.")
+        require(run("awg", "show", "wg-panel", "listen-port") == str(args.port), "Проверка порта не прошла.")
         require(run("ip", "-4", "route", "show", "default") == default, "Изменился маршрут по умолчанию.")
         run("nft", "list", "table", "inet", "keen_wg_panel")
         if shutil.which("ufw"):
@@ -475,7 +482,7 @@ def activate(args):
     except BaseException:
         state.rollback()
         raise
-    print(f"WireGuard активирован. wg-panel, {args.host}:{args.port}/udp. HTTPS и синхронизация проверены.")
+    print(f"AmneziaWG активирован. wg-panel, {args.host}:{args.port}/udp. HTTPS и синхронизация проверены.")
     print("Проверьте разрешение UDP у провайдера и первый handshake с роутера.")
 
 
@@ -483,7 +490,7 @@ if __name__ == "__main__":
     os.umask(0o077)
     os.environ.update(PATH="/usr/sbin:/usr/bin:/sbin:/bin", LC_ALL="C")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("host", help="HTTPS domain of this panel and WireGuard endpoint")
+    parser.add_argument("host", help="HTTPS domain of this panel and AmneziaWG endpoint")
     parser.add_argument("--network", default="10.77.0.0/24")
     parser.add_argument("--port", type=int, default=51871)
     parser.add_argument("--migrate-root", action="store_true",

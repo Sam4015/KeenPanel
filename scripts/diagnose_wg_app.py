@@ -28,7 +28,7 @@ def describe(rows, config, device):
     if not isinstance(config, dict):
         return
     selected = config.get(device)
-    print("Конфигурация WireGuard", shape(selected))
+    print("Конфигурация AmneziaWG", shape(selected))
     if isinstance(selected, dict):
         ip = selected.get("ip")
         print("IP", shape(ip))
@@ -77,7 +77,7 @@ def diagnose(name, port):
         sys.exit("Нужен один зарегистрированный роутер с таким именем.")
     url = router_endpoint(peer)
     if not url or url.scheme != "https":
-        sys.exit("Требуется HTTPS RCI через WireGuard.")
+        sys.exit("Требуется HTTPS RCI через AmneziaWG.")
     print("Автоуправление", peer.firewall_enabled, "RCI", peer.rci.status)
     print("Записей панели", peer.permits.count(), "привязано", peer.permits.filter(attached=True).count())
     apps = list(peer.apps.filter(port=port))
@@ -111,7 +111,7 @@ def diagnose(name, port):
     records = _interface_records(read("show/interface"))
     ids = [r.get("id") or r.get("interface-name") for r in records if r.get("address") == peer.ip]
     if len(ids) != 1 or not re.fullmatch(r"Wireguard[0-9]{1,5}", ids[0] or "", re.I | re.ASCII):
-        sys.exit("Не найден единственный интерфейс WireGuard.")
+        sys.exit("Не найден единственный интерфейс AmneziaWG.")
     device = ids[0]
     print("Интерфейс", device)
     print("Совпадений адреса приложения", [sum(r.get("address") == (a.lan_ip or peer.ip) for r in records)

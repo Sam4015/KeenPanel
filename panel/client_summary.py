@@ -31,7 +31,7 @@ def connection_state(connections, peer=None):
 
 
 def https_origin(connection):
-    # Never turn the certificate hostname of a WireGuard connection into a public link.
+    # Never turn the certificate hostname of a AmneziaWG connection into a public link.
     if connection.wg_peer_id or connection.method != Connection.Method.DIRECT:
         return ""
     try:
@@ -79,7 +79,7 @@ def client_summary(router, panels):
             origins.setdefault(origin, "Keenetic")
     routes = []
     if shortcut:
-        routes.append({"app": shortcut, "label": "WireGuard"})
+        routes.append({"app": shortcut, "label": "AmneziaWG"})
     for url, name in origins.items():
         address = urlsplit(url)
         host = address.netloc

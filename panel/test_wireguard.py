@@ -32,6 +32,49 @@ CONFIG = dict(WG_ENDPOINT="hub.example.com", WG_NETWORK=str(NET), WG_PORT=51871,
 
 
 class HelperTests(SimpleTestCase):
+    def test_awg2_profile_is_stable_across_slots_and_matches_hub(self):
+        from .wg_config import render
+        profile = hub.AWG["profile"](SERVER)
+        self.assertNotEqual(profile, hub.AWG["profile"](KEY))
+        for index in (2, 3):
+            config = configparser.ConfigParser()
+            text = render(KEY, NET[index], SERVER, f"hub.example.com:{51869 + index}", NET)
+            config.read_string(text)
+            self.assertIn(profile, text)
+            self.assertEqual(config["Peer"]["AllowedIPs"], "10.77.0.1/32")
+            self.assertEqual(config["Peer"]["PersistentKeepalive"], "25")
+            iface = config["Interface"]
+            self.assertEqual(set(iface), {"privatekey", "address", "jc", "jmin", "jmax",
+                                          "s1", "s2", "s3", "s4", "h1", "h2", "h3", "h4"})
+            previous = 4
+            for n in range(1, 5):
+                self.assertGreater(int(iface[f"S{n}"]), 0)
+                lo, hi = map(int, iface[f"H{n}"].split("-"))
+                self.assertTrue(previous < lo < hi < 2**31)
+                previous = hi
+
+    def test_awg2_setup_rejects_partial_kernel_support_and_cleans_up(self):
+        calls = []
+        def run(*args, data=None):
+            calls.append(args)
+            if args == ("awg", "pubkey"):
+                return SERVER
+            if args[:2] == ("awg", "setconf"):
+                self.assertIn(hub.AWG["profile"](SERVER), data)
+            if args[:2] == ("awg", "showconf"):
+                return hub.AWG["profile"](SERVER).replace("S4 =", "ignored =")
+            return ""
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(hub, "preflight"), patch.object(hub, "run", run):
+            key = Path(tmp) / "key"
+            key.write_text(KEY)
+            with self.assertRaisesRegex(RuntimeError, "AmneziaWG 2.0"):
+                hub.up(NET, 51871, key)
+        self.assertIn(("ip", "link", "add", "wg-panel", "type", "amneziawg"), calls)
+        self.assertIn(("ip", "link", "del", "wg-panel"), calls)
+        self.assertEqual(calls[-1], ("nft", "delete", "table", "inet", hub.TABLE))
+        self.assertNotIn(KEY, str(calls))
+
     def test_lan_layout_rejects_unsafe_addresses_and_ports(self):
         for slots, ip, port in [(2, "127.0.0.1", 51871), (2, "169.254.169.254", 51871),
                                 (1, "10.77.0.2", 51871), (129, "192.168.1.1", 51871),
@@ -48,7 +91,7 @@ class HelperTests(SimpleTestCase):
             with patch.object(hub, "run", return_value="[]") as run:
                 with self.assertRaises(ValueError):
                     hub.isolated_sync(NET, 51871, dict(request, app_lan=mapping), SERVER, devices, lan)
-                self.assertFalse(any(c.args[:2] == ("wg", "set") for c in run.call_args_list))
+                self.assertFalse(any(c.args[:2] == ("awg", "set") for c in run.call_args_list))
 
     def test_lan_sync_rollback_and_mismatch(self):
         lan = "192.168.1.1"
@@ -61,8 +104,8 @@ class HelperTests(SimpleTestCase):
             run.side_effect = ["", "", "", f"kwg-lan-1 {KEY} {lan}/32 10.77.0.3/32", OSError(), ""]
             with self.assertRaises(OSError):
                 hub.isolated_sync(NET, 51871, request, SERVER, devices, lan)
-            run.assert_any_call("wg", "set", "kwg-lan-1", "peer", KEY, "allowed-ips", "10.77.0.3/32,192.168.1.1/32")
-            run.assert_called_with("wg", "set", "kwg-lan-1", "peer", KEY, "remove")
+            run.assert_any_call("awg", "set", "kwg-lan-1", "peer", KEY, "allowed-ips", "10.77.0.3/32,192.168.1.1/32")
+            run.assert_called_with("awg", "set", "kwg-lan-1", "peer", KEY, "remove")
 
     @override_settings(**CONFIG, WG_LAN_SLOTS=2)
     def test_socket_pin_and_no_fallback(self):
@@ -81,9 +124,9 @@ class HelperTests(SimpleTestCase):
     def test_scoped_device_firewall_and_routes(self):
         with patch.object(hub, "run") as run:
             hub.replace({}, {KEY: "10.77.0.2"})
-            run.assert_called_once_with("wg", "set", "wg-panel", "peer", KEY, "allowed-ips", "10.77.0.2/32")
+            run.assert_called_once_with("awg", "set", "wg-panel", "peer", KEY, "allowed-ips", "10.77.0.2/32")
             hub.replace({KEY: "10.77.0.2"}, {})
-            run.assert_called_with("wg", "set", "wg-panel", "peer", KEY, "remove")
+            run.assert_called_with("awg", "set", "wg-panel", "peer", KEY, "remove")
         self.assertIn('forward iifname "wg-panel" drop', hub.RULES)
         self.assertIn('forward oifname "wg-panel" drop', hub.RULES)
         self.assertNotIn("flush", hub.RULES)
@@ -413,7 +456,7 @@ class PeerTests(TestCase):
             config = self.client.post(f"/routers/{last.pk}/wg/download/", secure=True).content
             self.assertIn(b"Endpoint = hub.example.com:51902", config)
             self.assertContains(self.client.get("/settings/", secure=True), "Свободно 0 из 32")
-            with self.assertRaisesRegex(HubError, "Нет свободных мест WireGuard"):
+            with self.assertRaisesRegex(HubError, "Нет свободных мест AmneziaWG"):
                 synchronize(self.owner.routers.create(name="Overflow"), "create")
 
     def test_capacity_for_shared_hub_and_bad_configuration(self):
@@ -427,7 +470,7 @@ class PeerTests(TestCase):
     def test_confirm_authorization_and_ui(self):
         self.post("create")
         response = self.client.get(self.path, secure=True)
-        self.assertContains(response, "Скачать WireGuard-конфиг")
+        self.assertContains(response, "Скачать конфиг AmneziaWG 2.0")
         self.assertContains(response, "Ожидает подключения")
         self.assertNotContains(response, WireGuardPeer.objects.get().encrypted_key)
         self.assertEqual(self.client.post(self.path + "wg/delete/", secure=True).status_code, 400)

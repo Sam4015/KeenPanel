@@ -1,4 +1,4 @@
-"""One availability check for scheduled runs, saved apps and manual WireGuard checks."""
+"""One availability check for scheduled runs, saved apps and manual AmneziaWG checks."""
 import asyncio
 import logging
 from concurrent.futures import ThreadPoolExecutor

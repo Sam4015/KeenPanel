@@ -3,7 +3,7 @@
 <form class="wg-login" method="post" target="_blank" rel="noopener" action="{% if app.pk %}{% url 'wg_app_action' app.peer.router_id app.pk 'open' %}{% else %}{% url 'wg_action' app.peer.router_id 'open-router' %}{% endif %}">
   {% csrf_token %}
   <button type="submit" class="{% if compact %}client-panel-link{% else %}primary{% endif %}"
-          aria-label="Войти в {{ app.name }} через WireGuard, порт {{ app.port }} (новая вкладка)"
+          aria-label="Войти в {{ app.name }} через AmneziaWG, порт {{ app.port }} (новая вкладка)"
           {% if problem %}disabled aria-describedby="reason-{{ app.pk }}"{% endif %}>
     {% if hero %}Открыть Keenetic{% elif compact %}<span class="client-panel-link-label">{{ app.name }} · {{ app.port }}</span>{% elif shortcut %}Открыть{% else %}Войти в панель{% endif %} <svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13 13 3M4 3h9v9"/></svg>
   </button>

@@ -14,6 +14,7 @@ from django.db import DatabaseError, transaction
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
+from deploy.wireguard.awg2 import TRANSPORT
 from .wg_config import render
 from .models import (DOMAIN_RE, Connection, PanelLink, ProxyGrant, RemovalNotice, RemovalResult,
                      Router, RouterCertificate, WireGuardLease, WireGuardPeer)
@@ -35,7 +36,7 @@ def network():
             return net
     except ValueError:
         pass
-    raise HubError("Проверьте подсеть WireGuard.")
+    raise HubError("Проверьте подсеть AmneziaWG.")
 
 
 def slot(ip):
@@ -43,13 +44,13 @@ def slot(ip):
     net = network()
     index = int(IPv4Address(ip)) - int(net[2])
     if not 0 <= index < net.num_addresses - 3:
-        raise HubError("Адрес вне подсети WireGuard.")
+        raise HubError("Адрес вне подсети AmneziaWG.")
     if not settings.WG_LAN_SLOTS:
         return 0
     if not 0 <= index < settings.WG_LAN_SLOTS <= min(128, net.num_addresses - 3):
-        raise HubError("Адрес клиента не входит в доступный диапазон WireGuard. Проверьте настройки хаба.")
+        raise HubError("Адрес клиента не входит в доступный диапазон AmneziaWG. Проверьте настройки хаба.")
     if settings.WG_PORT + settings.WG_LAN_SLOTS - 1 > 65535:
-        raise HubError("Диапазон UDP-портов WireGuard выходит за пределы 65535.")
+        raise HubError("Диапазон UDP-портов AmneziaWG выходит за пределы 65535.")
     try:
         lan = IPv4Address(settings.WG_LAN_IP)
         if lan not in net and any(lan in IPv4Network(r) for r in
@@ -67,9 +68,9 @@ def endpoint(ip=None):
             if not IPv4Address(host).is_global:
                 raise ValueError()
         except ValueError:
-            raise HubError("Укажите домен или публичный IPv4 сервера WireGuard.") from None
+            raise HubError("Укажите домен или публичный IPv4 сервера AmneziaWG.") from None
     if not 1024 <= settings.WG_PORT <= 65535:
-        raise HubError("Неверный UDP-порт WireGuard.")
+        raise HubError("Неверный UDP-порт AmneziaWG.")
     return f"{host}:{settings.WG_PORT + (slot(ip) if ip else 0)}"
 
 
@@ -109,7 +110,7 @@ def application_lan(peer, *, confirmed_only=False):
 
 
 def reconcile(peers):
-    payload = {"network": str(network()), "port": settings.WG_PORT,
+    payload = {"transport": TRANSPORT, "network": str(network()), "port": settings.WG_PORT,
                "peers": {peer.public: peer.ip for peer in peers if peer.enabled}}
     if settings.WG_LAN_SLOTS:
         for ip in payload["peers"].values():
@@ -137,17 +138,13 @@ def reconcile(peers):
 
     try:
         result = exchange()
-        # Pre-Home helpers reject unknown keys before mutating peers. Keep
-        # key revocation working during upgrades without retrying new errors.
-        if "app_lan" in payload and result == {"error": "sync failed"}:
-            del payload["app_lan"]
-            result = exchange()
-        if (set(result["stats"]) != set(payload["peers"])
+        if (result["transport"] != TRANSPORT
+                or set(result["stats"]) != set(payload["peers"])
                 or len(base64.b64decode(result["public"], validate=True)) != 32):
             raise ValueError()
         return result
     except (OSError, KeyError, TypeError, ValueError):
-        raise HubError("Не удалось синхронизировать WireGuard. Проверьте службу и параметры сети.") from None
+        raise HubError("Не удалось синхронизировать AmneziaWG. Проверьте службу и параметры сети.") from None
 
 
 @sensitive_variables()
@@ -182,7 +179,7 @@ def address_pool():
     net = network()
     size = settings.WG_LAN_SLOTS or net.num_addresses - 3
     if not 1 <= size <= net.num_addresses - 3:
-        raise HubError("Количество мест WireGuard не соответствует подсети сервера.")
+        raise HubError("Количество мест AmneziaWG не соответствует подсети сервера.")
     slot(net[size + 1])
     return [str(net[i]) for i in range(2, size + 2)]
 
@@ -224,7 +221,7 @@ def allocate(router):
         hint = "Повторите после синхронизации хаба."
     else:
         hint = "Нужно увеличить число мест на сервере."
-    raise HubError(f"Нет свободных мест WireGuard. Всего мест — {info['total']}. {hint}")
+    raise HubError(f"Нет свободных мест AmneziaWG. Всего мест — {info['total']}. {hint}")
 
 
 def change(router, operation):
@@ -324,7 +321,7 @@ def synchronize(router=None, operation=None, *, setup=None):
                         raise HubError("Состояние сервера не подтверждено. Срочно проверьте службу и запустите wg_sync.") from None
                 raise
     except (OSError, DatabaseError):
-        raise HubError("Не удалось сохранить состояние WireGuard. Повторите проверку.") from None
+        raise HubError("Не удалось сохранить состояние AmneziaWG. Повторите проверку.") from None
 
 
 @sensitive_variables()

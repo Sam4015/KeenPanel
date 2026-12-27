@@ -128,7 +128,7 @@ class AutoRCITests(TestCase):
             refresh_connection(self.peer.rci)
             self.assertEqual(server.destinations, [(self.peer.ip, 443)])
             page = self.client.get(self.path, secure=True)
-            self.assertNotContains(page, "Разрешить HTTP внутри WireGuard")
+            self.assertNotContains(page, "Разрешить HTTP внутри AmneziaWG")
             self.assertContains(page, "Повторим автоматически")
             self.assertNotContains(page, "Проверить локальный адрес 192.168.1.1")
             data = dict(access="local", binding=page.context["guide"]["binding"], wg_http="on")
@@ -138,9 +138,9 @@ class AutoRCITests(TestCase):
             self.assertEqual(set(server.slots), {self.peer.ip})
             self.assertEqual(set(server.destinations), {(self.peer.ip, 80), (self.peer.ip, 443)})
         card = self.client.get(self.path, secure=True)
-        self.assertContains(card, "HTTP через WireGuard")
+        self.assertContains(card, "HTTP через AmneziaWG")
         self.assertContains(card, "Автовход включён")
-        self.assertNotContains(card, "Разрешить HTTP внутри WireGuard")
+        self.assertNotContains(card, "Разрешить HTTP внутри AmneziaWG")
 
     @override_settings(WG_LAN_SLOTS=2)
     def test_guide_http_denial_then_confirmed_lan(self):
@@ -148,7 +148,7 @@ class AutoRCITests(TestCase):
         self.online()
         with tls_router() as server, patch("panel.wg_transport.http_challenge") as challenge:
             from .wg_transport import HTTPPolicyDenied
-            challenge.side_effect = HTTPPolicyDenied("Роутер запретил HTTP через WireGuard (403/0x1210).")
+            challenge.side_effect = HTTPPolicyDenied("Роутер запретил HTTP через AmneziaWG (403/0x1210).")
             server.unreachable = {(self.peer.ip, 443)}
             refresh_connection(self.peer.rci)
             binding = self.client.get(self.path, secure=True).context["guide"]["binding"]
@@ -170,11 +170,11 @@ class AutoRCITests(TestCase):
             with patch("panel.wg_transport.fingerprint", side_effect=ssl.SSLCertVerificationError()):
                 refresh_connection(self.peer.rci)
                 self.assertFalse(server.requests)
-                self.assertNotContains(self.client.get(self.path, secure=True), "Разрешить HTTP внутри WireGuard")
+                self.assertNotContains(self.client.get(self.path, secure=True), "Разрешить HTTP внутри AmneziaWG")
             server.expected_login = {"invalid": True}
             refresh_connection(self.peer.rci)
             card = self.client.get(self.path, secure=True)
-            self.assertNotContains(card, "Разрешить HTTP внутри WireGuard")
+            self.assertNotContains(card, "Разрешить HTTP внутри AmneziaWG")
             self.assertContains(card, "Проверить логин и пароль")
             self.assertEqual(set(server.destinations), {(self.peer.ip, 443)})
 
@@ -190,7 +190,9 @@ class AutoRCITests(TestCase):
         self.assertEqual(decrypt_secret(c.password.removeprefix("fernet$")), "private-login")
         page = self.client.get(self.response.url, secure=True)
         self.assertNotContains(page, "private-login")
-        self.assertContains(page, "Скачать WireGuard-конфиг", count=1)
+        self.assertContains(page, "Скачать конфиг AmneziaWG 2.0", count=1)
+        self.assertContains(page, "NativeWG")
+        self.assertContains(page, "штатный интерфейс")
         with patch("panel.wg_transport.device_socket") as dial:
             call_command("wg_check")
             dial.assert_not_called()
@@ -342,7 +344,7 @@ class AutoRCITests(TestCase):
             self.assertIn("403/0x1210", c.diagnostic_message)
             card = self.client.get(self.path, secure=True)
             self.assertContains(card, "Роутер запретил HTTP через туннель")
-            self.assertNotContains(card, "Разрешить HTTP внутри WireGuard")
+            self.assertNotContains(card, "Разрешить HTTP внутри AmneziaWG")
             self.assertContains(card, "Другие настройки доступа")
             self.assertLessEqual(len(c.diagnostic_message), Connection._meta.get_field("diagnostic_message").max_length)
             page = self.client.get(self.access, secure=True)

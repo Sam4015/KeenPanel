@@ -3,6 +3,8 @@
 import re
 import unicodedata
 
+from deploy.wireguard.awg2 import profile
+
 
 _CYRILLIC = {
     "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "yo",
@@ -38,7 +40,8 @@ def render(private_key, address, server_key, endpoint, network):
     return (
         "[Interface]\n"
         f"PrivateKey = {private_key}\n"
-        f"Address = {address}/{network.prefixlen}\n\n"
+        f"Address = {address}/{network.prefixlen}\n"
+        f"{profile(server_key)}\n"
         "[Peer]\n"
         f"PublicKey = {server_key}\n"
         f"Endpoint = {endpoint}\n"

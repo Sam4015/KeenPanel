@@ -1,4 +1,4 @@
-"""Two real loopback listeners behind one simulated WireGuard device."""
+"""Two real loopback listeners behind one simulated AmneziaWG device."""
 import json
 import socket
 import ssl
@@ -99,7 +99,7 @@ class UpgradeTests(TestCase):
                                   wg_tls_pin=pin)
         for query in ("", "?edit=name", "?edit=address"):
             page = self.client.get(self.path + query, secure=True)
-            self.assertContains(page, 'HTTPS через WireGuard')
+            self.assertContains(page, 'HTTPS через AmneziaWG')
             self.assertNotContains(page, pin)
             self.assertNotContains(page, 'name="check_https"')
             self.assertNotContains(page, 'name="hostname"')
@@ -296,13 +296,13 @@ class UpgradeTests(TestCase):
                 "panel.wg_upgrade.initial_tls", side_effect=TimeoutError):
             page = self.client.post(url, {"check_https": "1"}, secure=True, follow=True)
             self.assertContains(page, "Истекло время ожидания HTTPS на порту 443")
-            self.assertContains(page, "Сохранён HTTP через WireGuard")
+            self.assertContains(page, "Сохранён HTTP через AmneziaWG")
             self.assertNotContains(page, "время работы обновлены")
         self.c.refresh_from_db()
         self.assertEqual((self.c.endpoint, self.c.wg_https_misses, self.c.wg_https_last_try), (self.http, 3, previous))
         with patch("panel.wg_views.enqueue_checks"), router_pair(direct=True) as (http, tls):
             page = self.client.post(url, {"check_https": "1"}, secure=True, follow=True)
-            self.assertContains(page, "переведено на HTTPS через WireGuard")
+            self.assertContains(page, "переведено на HTTPS через AmneziaWG")
             self.assertEqual(set(tls.destinations), {(self.peer.ip, 443)})
             with patch("panel.urls.refresh_connection") as probe:
                 self.client.post(url, {"check_https": "1"}, secure=True)

@@ -74,7 +74,7 @@ unlink /run/keen-fail
 test "$(systemctl show -p User --value keenetic-panel)" = keenetic-webpanel
 test "$(stat -c %U /var/lib/keenetic-webpanel/data.sqlite3)" = keenetic-webpanel
 restart_lab_hub
-"${net[@]}" wg show wg-panel listen-port | grep -Fx 51871
+"${net[@]}" awg show wg-panel listen-port | grep -Fx 51871
 
 # Run the distribution Nginx binary without installing or starting a host service.
 lab=/run/keen-proxy-ci
@@ -126,16 +126,16 @@ if "${apps[@]}"; then exit 1; fi
 test ! -e "$lab/sites/apps.conf"
 test -f /var/backups/keenetic-webpanel/before-apps-*/hub.env
 systemctl is-active --quiet keenetic-panel
-"${net[@]}" wg show wg-panel listen-port | grep -Fx 51871
+"${net[@]}" awg show wg-panel listen-port | grep -Fx 51871
 unlink /run/keen-fail
 # Multiple intentional failures, rollbacks and immediate retries in the same
 # ten-second systemd start interval are specific to this disposable lab.
 systemctl reset-failed keen-wg.service keen-wg-refresh.service keenetic-panel.service
 "${apps[@]}"
-"${net[@]}" wg show kwg-lan-1 listen-port | grep -Fx 51872
+"${net[@]}" awg show kwg-lan-1 listen-port | grep -Fx 51872
 systemctl is-active --quiet keen-wg-proxy
 restart_lab_hub
-"${net[@]}" wg show kwg-lan-1 listen-port | grep -Fx 51872
+"${net[@]}" awg show kwg-lan-1 listen-port | grep -Fx 51872
 # Create a second router via the real Django views, then use its imported
 # configuration, a private lab service and the actual Nginx -> proxy chain.
 ip netns add keen-router
@@ -184,10 +184,10 @@ html = response.content.decode()
 PY
 )
 data=/var/lib/keenetic-webpanel
-cfg=$(mktemp /etc/wireguard/labXXXXXX.conf)
+cfg=$(mktemp /etc/amnezia/amneziawg/labXXXXXX.conf)
 cp "$data/lab.conf" "$cfg"
-"${router[@]}" ip link add wg-client type wireguard
-wg-quick strip "$cfg" | "${router[@]}" wg setconf wg-client /dev/stdin
+"${router[@]}" ip link add wg-client type amneziawg
+awg-quick strip "$cfg" | "${router[@]}" awg setconf wg-client /dev/stdin
 address=$(sed -n 's/^Address = //p' "$cfg")
 "${router[@]}" ip address add "$address" dev wg-client
 "${router[@]}" ip link set wg-client up
@@ -292,7 +292,7 @@ for _ in range(35):
     if c.status == "online":
         break
 assert c.status == "online" and c.firmware == "5.1.10" and c.wg_setup_started is None
-print("Initial RCI verified over WireGuard without browser or periodic checker")
+print("Initial RCI verified over AmneziaWG without browser or periodic checker")
 TrafficWatch.objects.create(connection=c, until=int(time.time())+45)
 PY
 )

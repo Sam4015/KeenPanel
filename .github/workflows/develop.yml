@@ -30,14 +30,30 @@ jobs:
           python manage.py migrate panel 0011 --noinput
           python manage.py migrate --noinput
       - run: python manage.py test
-  linux-wireguard:
+  linux-amneziawg:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends wireguard-tools nftables iputils-ping python3-venv acl
+      - name: Build pinned AmneziaWG module and tools for the disposable runner
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends "linux-headers-$(uname -r)" nftables iputils-ping python3-venv acl
+          cd "$RUNNER_TEMP"
+          fetch_source() {
+            git init -q "$1"
+            git -C "$1" fetch --depth=1 "https://github.com/amnezia-vpn/$1.git" "$2"
+            git -C "$1" checkout --detach "$2"
+          }
+          fetch_source amneziawg-tools ee0f0a9aa34ff0a0da4b3433b9512781cfe02843
+          fetch_source amneziawg-linux-kernel-module 63ed35de3d3f135b17e8eae0b84949e7700303be
+          make -C amneziawg-tools/src -j2
+          sudo make -C amneziawg-tools/src WITH_WGQUICK=yes install
+          make -C amneziawg-linux-kernel-module/src -j2
+          sudo make -C amneziawg-linux-kernel-module/src install
+          sudo modprobe amneziawg
       - run: sudo unshare --net /usr/bin/python3 -I scripts/wg-smoke.py
       - run: sudo bash scripts/test-activation.sh --github-hosted-lab

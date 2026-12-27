@@ -1,4 +1,4 @@
-"""Upgrade a working WireGuard HTTP login without guessing a different router."""
+"""Upgrade a working AmneziaWG HTTP login without guessing a different router."""
 import http.client
 import json
 import ssl
@@ -53,7 +53,7 @@ def verified_https(connection, session, *, just_tried_tls, automatic_at=None):
     connection.https_issue = "Не удалось подтвердить вход по HTTPS."
     peer = connection.wg_peer
     if peer.tunnel[0] != "online":
-        connection.https_issue = "Нет свежего подтверждения связи по WireGuard. Проверьте туннель."
+        connection.https_issue = "Нет свежего подтверждения связи по AmneziaWG. Проверьте туннель."
         return
     if (peer.deleting or not session.get("opener")
             or peer.router_id != connection.router_id or not connection.password.startswith("fernet$")):

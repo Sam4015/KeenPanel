@@ -8,7 +8,7 @@
     <a class="back-link" href="{% url 'router' router.pk %}">← К карточке клиента</a>
   {% endif %}
   <section class="card access-card">
-    <div><small>{{ router.name }} · WireGuard</small>
+    <div><small>{{ router.name }} · AmneziaWG</small>
       <h1>{% if editor == "login" and wg_connection %}Логин и пароль{% elif editor == "address" %}Адрес и протокол{% elif editor == "name" %}Имя сертификата{% elif editor == "certificate" %}Сертификат роутера{% else %}Доступ к роутеру{% endif %}</h1>
     </div>
 
@@ -23,7 +23,7 @@
         {% endif %}
         {{ login.as_p }}
         {% if not wg_connection %}
-          <label class="app-toggle"><input type="checkbox" name="wg_http" autocomplete="off"{% if not login.is_bound or request.POST.wg_http == "on" %} checked{% endif %}> Разрешить HTTP внутри WireGuard, если HTTPS недоступен</label>
+          <label class="app-toggle"><input type="checkbox" name="wg_http" autocomplete="off"{% if not login.is_bound or request.POST.wg_http == "on" %} checked{% endif %}> Разрешить HTTP внутри AmneziaWG, если HTTPS недоступен</label>
         {% endif %}
         <button class="primary wide" name="access" value="password">{% if wg_connection %}Проверить и сохранить{% else %}Подключить управление{% endif %}</button>
       </form>
@@ -50,7 +50,7 @@
     {% else %}
       <div class="access-state">
         <div class="between wrap">
-          <strong class="row"><svg aria-hidden="true"><use href="#i-lock"/></svg>{% if wg_connection.wg_tls_pin == "pending" %}WireGuard{% elif wg_connection.endpoint|slice:":7" == "http://" %}HTTP через WireGuard{% else %}HTTPS через WireGuard{% endif %}</strong>
+          <strong class="row"><svg aria-hidden="true"><use href="#i-lock"/></svg>{% if wg_connection.wg_tls_pin == "pending" %}AmneziaWG{% elif wg_connection.endpoint|slice:":7" == "http://" %}HTTP через AmneziaWG{% else %}HTTPS через AmneziaWG{% endif %}</strong>
           {% if tunnel.0 != "online" %}<span class="badge {{ tunnel.0 }}"><i></i>{{ tunnel.1 }}</span>
           {% elif wg_connection.status == "unknown" %}<span class="badge unknown"><i></i>Ожидает проверки</span>
           {% else %}<span class="badge {{ wg_connection.status }}"><i></i>{{ wg_connection.get_status_display }}</span>{% endif %}
@@ -60,9 +60,9 @@
         {% elif wg_connection.status == "online" %}
           {% if auto_http %}
             {% if wg_connection.wg_https_paused %}
-              <small>WireGuard шифрует трафик. Автопроверка HTTPS остановлена после {{ wg_connection.HTTPS_MISS_LIMIT }} попыток. Ничего менять не нужно.</small>
+              <small>AmneziaWG шифрует трафик. Автопроверка HTTPS остановлена после {{ wg_connection.HTTPS_MISS_LIMIT }} попыток. Ничего менять не нужно.</small>
             {% else %}
-              <small>WireGuard шифрует трафик. Панель сама перейдёт на HTTPS, если проверка пройдёт успешно.</small>
+              <small>AmneziaWG шифрует трафик. Панель сама перейдёт на HTTPS, если проверка пройдёт успешно.</small>
             {% endif %}
           {% else %}
             <small>Управление работает. Ничего менять не нужно.</small>

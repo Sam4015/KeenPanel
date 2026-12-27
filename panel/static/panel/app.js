@@ -39,7 +39,7 @@ document.querySelectorAll("[data-certificate-file]").forEach(form => {
       return;
     }
     form.elements.hostname.value = name;
-    status.textContent = "Проверяем сертификат и вход через WireGuard…";
+    status.textContent = "Проверяем сертификат и вход через AmneziaWG…";
     form.requestSubmit();
   });
 });
@@ -213,7 +213,7 @@ document.querySelectorAll("[data-wg-intro]").forEach(intro => {
     intro.querySelector("[data-mode-label]").textContent = ({
       managed: "Автовход и правила", login: "Автовход без правил", tunnel: "Только туннель"
     })[mode.value] + " · изменить";
-    summary.textContent = http.checked ? automatic : "Для входа используем только HTTPS через WireGuard.";
+    summary.textContent = http.checked ? automatic : "Для входа используем только HTTPS через AmneziaWG.";
     intro.querySelector("[data-login-notice]").hidden = tunnel;
     intro.querySelector("[data-login-only]").hidden = mode.value !== "login";
     intro.querySelector("[data-rule-notice]").hidden = mode.value !== "managed";

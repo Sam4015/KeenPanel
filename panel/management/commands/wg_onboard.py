@@ -74,7 +74,7 @@ def resume_rejoins():
 
 
 class Command(BaseCommand):
-    help = "Check newly joined WireGuard clients even when the card is closed."
+    help = "Check newly joined AmneziaWG clients even when the card is closed."
 
     def add_arguments(self, parser):
         parser.add_argument("--once", action="store_true")
@@ -91,7 +91,7 @@ class Command(BaseCommand):
             except HubError:
                 if options["once"]:
                     raise
-                logger.warning("WireGuard hub temporarily unavailable")
+                logger.warning("AmneziaWG hub temporarily unavailable")
                 sleep(10)
             if options["once"]:
                 return

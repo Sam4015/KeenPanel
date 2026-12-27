@@ -1,5 +1,5 @@
 [Unit]
-Description=KeenWEBPANEL first WireGuard login
+Description=KeenWEBPANEL first AmneziaWG login
 After=keen-wg-sync.socket keenetic-panel.service
 PartOf=keenetic-panel.service
 Requires=keen-wg-sync.socket

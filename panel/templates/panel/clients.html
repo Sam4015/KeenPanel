@@ -42,7 +42,7 @@
       <dialog id="manage-{{ router.pk }}" aria-label="Обслуживание">
         <div class="between"><h2>{{ router.name }}</h2><button class="square" aria-label="Закрыть" data-dismiss>×</button></div>
         {% for c in item.connections %}
-          <h3>{% if c.wg_peer_id %}WireGuard · {% endif %}{{ c.name }}</h3>
+          <h3>{% if c.wg_peer_id %}AmneziaWG · {% endif %}{{ c.name }}</h3>
           <small>{{ c.get_status_display }} · {{ c.uptime_display }}</small>
           {% include "panel/maintenance.html" with origin="clients" %}
         {% endfor %}

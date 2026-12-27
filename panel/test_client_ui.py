@@ -52,7 +52,7 @@ class ClientInterfaceTests(TestCase):
         self.assertFalse(router.connections.exists())
         self.assertFalse(PanelLink.objects.exists())
         page = self.client.get(result.url, secure=True)
-        self.assertContains(page, "Скачать WireGuard-конфиг", count=1)
+        self.assertContains(page, "Скачать конфиг AmneziaWG 2.0", count=1)
         self.assertContains(page, "Проверить сейчас", count=1)
         self.assertNotContains(page, "do-not-save")
         with patch("panel.wg_views.synchronize"), patch("panel.wg_views.enqueue_checks") as enqueue:
@@ -71,7 +71,7 @@ class ClientInterfaceTests(TestCase):
         with patch("panel.urls.wireguard.synchronize", side_effect=HubError("Сбой хаба")):
             page = self.client.post("/routers/add/", {"via": "wg", "name": "Дом"}, secure=True, follow=True)
         self.assertContains(page, "Сбой хаба")
-        self.assertContains(page, "Создать WireGuard повторно")
+        self.assertContains(page, "Создать AmneziaWG повторно")
         self.assertEqual(self.owner.routers.get().name, "Дом")
 
     @patch("panel.urls.refresh_connection", return_value=None)
@@ -111,7 +111,7 @@ class ClientInterfaceTests(TestCase):
         self.assertEqual(page.context["firmware"], direct)
         self.assertEqual(page.context["uptime"], direct)
         self.assertEqual(page.context["interfaces"], direct)
-        self.assertEqual([r["label"] for r in page.context["routes"]], ["WireGuard", "KeenDNS"])
+        self.assertEqual([r["label"] for r in page.context["routes"]], ["AmneziaWG", "KeenDNS"])
         self.assertContains(page, f'action="{path}wg/apps/{app.pk}/open/"', count=1)
         self.assertContains(page, 'data-route="1" hidden')
         self.assertContains(page, "data-route-select", count=1)

@@ -213,7 +213,7 @@ def router_detail(request, pk):
     if info["wg_connection"] and not info["router_app"]:
         shortcut = wg_views.quick_router(info["peer"])
         if shortcut:
-            info["routes"].insert(0, {"label": "WireGuard", "app": shortcut})
+            info["routes"].insert(0, {"label": "AmneziaWG", "app": shortcut})
             info["quick_router"] = True
     connections = info["connections"]
     chosen = request.GET.get("interfaces")
@@ -265,7 +265,7 @@ def router_delete(request, pk):
             wireguard.release_client(router)
         else:
             if request.POST.get("confirm") != "delete-client":
-                return HttpResponseBadRequest("Подтвердите удаление клиента вместе с WireGuard.")
+                return HttpResponseBadRequest("Подтвердите удаление клиента вместе с AmneziaWG.")
             if peer.deleting:
                 return redirect("router", pk=pk)
             # Older forms never offered removal on the router. Do not expand
@@ -364,7 +364,7 @@ def router_add(request):
         if request.GET.get("capacity") and settings.WG_ENDPOINT:
             try:
                 info = wireguard.capacity()
-                hint = "" if info["free"] else "Свободных мест WireGuard нет."
+                hint = "" if info["free"] else "Свободных мест AmneziaWG нет."
                 if hint and info["minutes"]:
                     hint += f" Попробуйте через {info['minutes']} мин."
                 elif hint:
@@ -380,7 +380,7 @@ def router_add(request):
     via = request.POST.get("via")
     if via == "wg":
         if not settings.WG_ENDPOINT:
-            messages.error(request, "WireGuard на сервере не настроен.")
+            messages.error(request, "AmneziaWG на сервере не настроен.")
             return redirect("routers")
         name = RouterNameForm(request.POST)
         login, local = wg_setup.creation_forms(request.POST, auto_id="new_%s")
@@ -400,7 +400,7 @@ def router_add(request):
             router.save()
         try:
             wireguard.synchronize(router, "create", **wg_setup.creation_options(request.POST, new_client=True, login=login, local=local))
-            messages.record(request.user.pk, "info", f"Клиент «{router.name}» добавлен. Конфигурация WireGuard готова.")
+            messages.record(request.user.pk, "info", f"Клиент «{router.name}» добавлен. Конфигурация AmneziaWG готова.")
             wg_setup.schedule_download(request, router)
         except wireguard.HubError as exc:
             if legacy:
@@ -581,7 +581,7 @@ def connection_delete(request, pk, connection_pk):
             return redirect("router", pk=pk)
         wg_views.clear_management(peer)
     connection.delete()
-    messages.success(request, "Доступ RCI удалён. Туннель WireGuard сохранён." if is_rci else
+    messages.success(request, "Доступ RCI удалён. Туннель AmneziaWG сохранён." if is_rci else
                      f"Подключение «{connection.name}» удалено. Клиент сохранён.")
     return redirect("router", pk=pk)
 
@@ -595,9 +595,9 @@ def connection_check(request, pk, connection_pk):
     check_https = request.POST.get("check_https") == "1"
     if check_https:
         if not connection.wg_peer_id or connection.wg_peer.router_id != pk:
-            return HttpResponseBadRequest("Выберите управление через WireGuard.")
+            return HttpResponseBadRequest("Выберите управление через AmneziaWG.")
         if connection.endpoint.startswith("https://"):
-            messages.info(request, "Подключение уже использует HTTPS через WireGuard.")
+            messages.info(request, "Подключение уже использует HTTPS через AmneziaWG.")
             return redirect("router", pk=pk)
         if not connection.endpoint.startswith("http://") or not connection.endpoint.endswith(":80"):
             messages.warning(request, "Автопереход доступен только для HTTP на порту 80.")
@@ -635,10 +635,10 @@ def connection_check(request, pk, connection_pk):
         return JsonResponse({"status": connection.status})
     if connection.status == Connection.Status.ONLINE:
         if was_http and connection.endpoint.startswith("https://"):
-            messages.success(request, f"Вход подтверждён. Управление роутером «{connection.name}» переведено на HTTPS через WireGuard.")
+            messages.success(request, f"Вход подтверждён. Управление роутером «{connection.name}» переведено на HTTPS через AmneziaWG.")
         elif check_https:
             issue = getattr(connection, "https_issue", "") or "Вход по HTTPS не подтверждён."
-            messages.warning(request, f"HTTPS не подключён. {issue} Сохранён HTTP через WireGuard.")
+            messages.warning(request, f"HTTPS не подключён. {issue} Сохранён HTTP через AmneziaWG.")
         else:
             messages.success(request, f"Данные роутера «{connection.name}» и время работы обновлены.")
     else:

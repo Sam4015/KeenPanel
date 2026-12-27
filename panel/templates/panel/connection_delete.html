@@ -3,7 +3,7 @@
 </button>
 <dialog id="delete-connection-{{ connection.pk }}" aria-labelledby="delete-title-{{ connection.pk }}">
   <h2 id="delete-title-{{ connection.pk }}">{% if connection.wg_peer_id %}Удалить доступ RCI?{% else %}Удалить подключение?{% endif %}</h2>
-  <p><strong>{{ router.name }}</strong> · {% if connection.wg_peer_id %}WireGuard · {{ peer.ip }}{% else %}{{ connection.origin_host|default:connection.name }}{% endif %}</p>
+  <p><strong>{{ router.name }}</strong> · {% if connection.wg_peer_id %}AmneziaWG · {{ peer.ip }}{% else %}{{ connection.origin_host|default:connection.name }}{% endif %}</p>
   {% if connection.wg_peer_id and peer.permits.exists %}
     {% include "panel/connection_firewall.html" %}
   {% else %}

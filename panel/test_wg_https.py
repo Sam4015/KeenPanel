@@ -1,4 +1,4 @@
-"""RCI over real TLS, replacing only the final WireGuard socket with loopback."""
+"""RCI over real TLS, replacing only the final AmneziaWG socket with loopback."""
 import json
 import os
 import socket

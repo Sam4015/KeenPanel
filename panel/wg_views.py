@@ -58,7 +58,7 @@ def entry_problem(request, app):
     if app.peer.deleting:
         return "Клиент удаляется."
     if not app.peer.enabled or not app.peer.registered:
-        return "Включите WireGuard и проверьте регистрацию на сервере."
+        return "Включите AmneziaWG и проверьте регистрацию на сервере."
     try:
         app_target(app)
     except (OSError, ValueError, HubError):
@@ -121,7 +121,7 @@ def firewall(request, router, enable, *, add_http_guard=False):
     if enable:
         url = router_endpoint(peer)
         if not url or (url.scheme == "http" and not peer.firewall_http):
-            messages.error(request, "Настройте HTTPS RCI или подтвердите HTTP внутри WireGuard.")
+            messages.error(request, "Настройте HTTPS RCI или подтвердите HTTP внутри AmneziaWG.")
             return redirect("router", pk=router.pk)
         if not peer.firewall_enabled and peer.permits.exists():
             messages.error(request, "Дождитесь завершения отзыва предыдущих правил.")
@@ -168,7 +168,7 @@ def action(request, pk, operation):
                 peer = get_object_or_404(WireGuardPeer, router=router)
                 wg_setup.configure(peer, request.POST["rci_source"], request.POST.get("allow_rules") == "yes")
                 pending(peer)
-            messages.success(request, "Данные сохранены. Панель проверит вход через WireGuard автоматически.")
+            messages.success(request, "Данные сохранены. Панель проверит вход через AmneziaWG автоматически.")
             return redirect("router", pk=pk)
         if operation == "create":
             login, local = wg_setup.creation_forms(request.POST)
@@ -191,8 +191,8 @@ def action(request, pk, operation):
                 return response
         else:
             synchronize(router, operation)
-        messages.success(request, "WireGuard удалён с сервера. Клиент сохранён. Удалите старый профиль на Keenetic."
-                         if operation == "delete" else "Состояние WireGuard обновлено.")
+        messages.success(request, "AmneziaWG удалён с сервера. Клиент сохранён. Удалите старый профиль на Keenetic."
+                         if operation == "delete" else "Состояние AmneziaWG обновлено.")
     except HubError as exc:
         messages.error(request, str(exc))
     except InvalidToken:
@@ -373,7 +373,7 @@ def access(request, pk):
         verify = bool(saved or remembered or named or local or (editing and (
             current.checked_at or peer.handshake or configured_name or pinned)))
         if verify:
-            # Always dial the selected peer through its own WireGuard interface. A name selects the ordinary
+            # Always dial the selected peer through its own AmneziaWG interface. A name selects the ordinary
             # CA-verified HTTPS transport, never an exception to certificate checks.
             if named:
                 host = context["domain_form"].cleaned_data["hostname"].lower()
@@ -431,7 +431,7 @@ def access(request, pk):
                 if named and detail == WG_LOGIN_REFUSED:
                     context["replace_login"] = True
                 if local and "403/0x1210" in detail and profile["endpoint"].startswith("http://"):
-                    detail = "Роутер запретил HTTP через WireGuard (403/0x1210). Используйте HTTPS."
+                    detail = "Роутер запретил HTTP через AmneziaWG (403/0x1210). Используйте HTTPS."
                 if detail in SNI_MESSAGES:
                     context["need_domain"] = True
                     context["local_router"] = lan_address(peer.ip)
@@ -488,10 +488,10 @@ def access(request, pk):
             Connection.objects.update_or_create(wg_peer=peer, defaults=profile)
     if verify:
         apps_changed(request, peer)
-        messages.success(request, f"Вход по {endpoint.scheme.upper()} через WireGuard подтверждён. Настройки сохранены.")
+        messages.success(request, f"Вход по {endpoint.scheme.upper()} через AmneziaWG подтверждён. Настройки сохранены.")
     else:
         pending(peer)
-        messages.success(request, "Доступ сохранён. Первая проверка пройдёт после подключения WireGuard.")
+        messages.success(request, "Доступ сохранён. Первая проверка пройдёт после подключения AmneziaWG.")
     return redirect("router", pk=pk)
 
 
@@ -502,7 +502,7 @@ class RCIForm(forms.Form):
     )
     hostname = forms.CharField(
         label="Домен сертификата роутера", required=False, max_length=253, validators=[validate_domain],
-        help_text="Введите имя без https:// и порта. Соединение останется внутри WireGuard.",
+        help_text="Введите имя без https:// и порта. Соединение останется внутри AmneziaWG.",
     )
     port = forms.IntegerField(label="Порт управления", min_value=1, max_value=65535, initial=443)
     auth_method = forms.ChoiceField(label="Способ входа", choices=[
@@ -512,7 +512,7 @@ class RCIForm(forms.Form):
     password = forms.CharField(label="Пароль или токен", widget=forms.PasswordInput,
                                strip=False, max_length=255)
     internal = forms.BooleanField(
-        label="Разрешить HTTP только внутри WireGuard для этого роутера", required=False,
+        label="Разрешить HTTP только внутри AmneziaWG для этого роутера", required=False,
         help_text="Включает RCI для управления правилами, если оно разрешено. Некоторые модели блокируют HTTP. В этом случае выберите HTTPS.",
     )
 
@@ -521,7 +521,7 @@ class RCIForm(forms.Form):
         if data.get("scheme") == "https" and "hostname" in data and not data["hostname"]:
             self.add_error("hostname", "Укажите домен из сертификата роутера.")
         if data.get("scheme") == "http" and not data.get("internal"):
-            self.add_error("internal", "Подтвердите использование HTTP внутри WireGuard.")
+            self.add_error("internal", "Подтвердите использование HTTP внутри AmneziaWG.")
         if data.get("auth_method") == "digest" and not data.get("username"):
             self.add_error("username", "Укажите логин.")
         return data
@@ -621,9 +621,9 @@ class RouterShortcutForm(forms.ModelForm):
     def clean(self):
         data = super().clean()
         if not self.endpoint:
-            raise forms.ValidationError("Сначала настройте управление роутером через WireGuard.")
+            raise forms.ValidationError("Сначала настройте управление роутером через AmneziaWG.")
         if data.get("auto") and not self.can_login:
-            raise forms.ValidationError("Для автовхода нужен подтверждённый доступ RCI с паролем через WireGuard.")
+            raise forms.ValidationError("Для автовхода нужен подтверждённый доступ RCI с паролем через AmneziaWG.")
         app = self.instance
         app.scheme, app.port, app.lan_ip = self.endpoint.scheme, self.endpoint.port, self.lan
         app.login_mode = LocalApp.LoginMode.ROUTER_AUTO if data.get("auto") else LocalApp.LoginMode.ROUTER
@@ -675,7 +675,7 @@ class AppForm(forms.ModelForm):
         fields = ["name", "lan_ip", "scheme", "port", "login_mode", "login", "password"]
         widgets = {"login_mode": forms.Select(attrs={"data-wg-login": ""})}
         help_texts = {"login_mode": "Выберите способ входа только для доверенного сервиса. "
-                                    "При открытии сервер передаст ему сохранённые данные через WireGuard."}
+                                    "При открытии сервер передаст ему сохранённые данные через AmneziaWG."}
 
     def __init__(self, *args, preset="", **kwargs):
         super().__init__(*args, **kwargs)
@@ -702,7 +702,7 @@ class AppForm(forms.ModelForm):
             address.help_text = str(exc)
         if self.lan:
             address.choices += [(self.lan, f"Домашняя сеть · {self.lan}")]
-            address.help_text = "Оба адреса доступны через WireGuard. Выберите адрес туннеля, если приложение слушает только на нём."
+            address.help_text = "Оба адреса доступны через AmneziaWG. Выберите адрес туннеля, если приложение слушает только на нём."
         elif not address.help_text:
             address.help_text = "Используем адрес туннеля. Для домашней сети нужен один подтверждённый адрес и изоляция на хабе."
         self.stale_address = bool(self.instance.lan_ip and self.instance.lan_ip != self.lan)

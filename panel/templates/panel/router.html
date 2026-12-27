@@ -28,11 +28,10 @@
       {% if updates %}<a class="update" href="#channels" data-open-updates>Доступно обновление KeeneticOS · Подключения ↓</a>{% endif %}
       {% if show_import %}
         <div class="get-started">
-          <div data-before-join><strong>Подключите роутер к WireGuard</strong>
+          <div data-before-join><strong>Подключите роутер к AmneziaWG 2.0</strong>
             <ol class="wg-steps">
-              <li>Откройте на роутере <b>Интернет → Другие подключения</b>.</li>
-              <li>В разделе WireGuard нажмите «Загрузить из файла» и выберите <b>{{ router.wg_filename }}</b>.</li>
-              <li>Включите добавленное подключение.</li>
+              <li>Импортируйте <b>{{ router.wg_filename }}</b> в AWG Manager с поддержкой 2.0 (режим NativeWG) или в штатный интерфейс роутера, если он поддерживает AmneziaWG 2.0.</li>
+              <li>Включите подключение только в одном месте. Оставьте маршруты из файла.</li>
             </ol>
             <div class="wg-guide" role="status">Ждём подключения{% if wg_connection %}<small>После подключения панель сама проверит вход в Keenetic.</small>{% endif %}</div>
           </div>
@@ -62,7 +61,7 @@
         {% if live.step == "checking" or live.step == "retry" %}
           {% include "panel/wg_progress.html" %}
         {% elif live.step == "disconnected" %}
-          <div class="wg-guide">Проверьте, включён ли туннель WireGuard на роутере.</div>
+          <div class="wg-guide">Проверьте, включён ли туннель AmneziaWG на роутере.</div>
         {% elif guide %}
           {% include "panel/wg_guide.html" with on_card=True %}
         {% elif peer and wg_connection.status == "offline" %}
@@ -74,7 +73,7 @@
             <a class="primary wide" href="{% url 'wg_rci' router.pk %}">Проверить токен</a>
           {% elif live.step == "rights" or live.step == "denied" %}
             <details class="wg-guide"><summary>Что проверить на роутере</summary>
-              Проверьте права пользователя на управление и доступ с адреса хаба на интерфейсе WireGuard. Не открывайте HTTP всему интернету.
+              Проверьте права пользователя на управление и доступ с адреса хаба на интерфейсе AmneziaWG. Не открывайте HTTP всему интернету.
             </details>
           {% else %}
             <a class="primary wide" href="{% url 'wg_access' router.pk %}">{% if live.step == "password" %}Проверить логин и пароль{% elif live.step == "certificate" %}Проверить сертификат{% elif wg_connection.endpoint|slice:":7" == "http://" %}Перейти на HTTPS{% else %}Проверить настройки доступа{% endif %}</a>
@@ -92,7 +91,7 @@
         {% endif %}
       {% endif %}
       {% if wg_connection.status == "online" %}
-        <small class="centered">Управление · {% if wg_connection.endpoint|slice:":5" == "https" %}HTTPS{% else %}HTTP{% endif %} через WireGuard · IP туннеля {{ peer.ip }}{% if routes.0.app.login_mode == "router_auto" %} · Автовход включён{% elif routes.0.app %} · Вход вручную{% endif %}</small>
+        <small class="centered">Управление · {% if wg_connection.endpoint|slice:":5" == "https" %}HTTPS{% else %}HTTP{% endif %} через AmneziaWG · IP туннеля {{ peer.ip }}{% if routes.0.app.login_mode == "router_auto" %} · Автовход включён{% elif routes.0.app %} · Вход вручную{% endif %}</small>
       {% elif guide and routes %}
         {% include "panel/wg_guide.html" with on_card=True %}
       {% endif %}
@@ -129,7 +128,7 @@
         <p>{{ client_title }}</p>
         <div class="actions">
           {% if wg_available and not peer %}
-          <details class="create-vpn" open><summary><svg><use href="#i-lock"/></svg> WireGuard</summary>
+          <details class="create-vpn" open><summary><svg><use href="#i-lock"/></svg> AmneziaWG</summary>
             {% include "panel/wg_setup.html" %}
           </details>
           {% endif %}
@@ -142,7 +141,7 @@
         {% if peer %}
         <details class="channel"{% if wg_connection.firmware_update_available %} data-update{% endif %}{% if not wg_connection %} open{% endif %}>
           <summary><span class="symbol"><svg><use href="#i-lock"/></svg></span>
-            <span class="grow"><strong>WireGuard</strong><small>RCI · <span data-live="rci">{{ live.fields.rci }}</span></small></span>
+            <span class="grow"><strong>AmneziaWG</strong><small>RCI · <span data-live="rci">{{ live.fields.rci }}</span></small></span>
             <span class="state {{ live.tunnel }}" data-live-tunnel aria-live="polite"><i></i><span>{{ live.tunnel_label }}</span></span>
             <svg><use href="#i-right"/></svg>
           </summary>
@@ -159,10 +158,10 @@
               {% include "panel/app_options.html" with app=router_app %}
             </div>
           {% elif quick_router %}<a href="{% url 'wg_app_add' router.pk %}?preset=keenetic">{% if routes.0.app.login_mode == "router_auto" %}Настройки автовхода{% else %}Настроить автовход в Keenetic{% endif %}</a>
-          {% elif wg_connection and routes %}<a href="{% url 'wg_app_add' router.pk %}?preset=keenetic">Добавить вход в Keenetic через WireGuard</a>{% endif %}
+          {% elif wg_connection and routes %}<a href="{% url 'wg_app_add' router.pk %}?preset=keenetic">Добавить вход в Keenetic через AmneziaWG</a>{% endif %}
         </details>
         {% elif setup_wg and wg_available %}
-          <form action="{% url 'wg_action' router.pk 'create' %}" method="post">{% csrf_token %}<button class="secondary">Создать WireGuard повторно</button></form>
+          <form action="{% url 'wg_action' router.pk 'create' %}" method="post">{% csrf_token %}<button class="secondary">Создать AmneziaWG повторно</button></form>
         {% endif %}
         {% for c in other_connections %}
         <details class="channel"{% if c.firmware_update_available %} data-update{% endif %}>
@@ -184,14 +183,14 @@
         </details>
         {% endif %}
       </div>
-      <small class="cadence">{% if wg_connection %}Автопроверка RCI через WireGuard{% else %}Автопроверка{% endif %} каждые 180 минут</small>
+      <small class="cadence">{% if wg_connection %}Автопроверка RCI через AmneziaWG{% else %}Автопроверка{% endif %} каждые 180 минут</small>
     </section>
     {% if interfaces %}
     <details class="card network" id="network"{% if request.GET.interfaces %} open{% endif %}>
       <summary><span class="symbol teal"><svg><use href="#i-pulse"/></svg></span>
         <span class="grow"><strong>Сетевые интерфейсы</strong><small>{% if interfaces.interfaces_data %}Всего {{ interfaces.interfaces_data|length }} · Активны {{ active_interfaces }}{% else %}Данные не получены{% endif %}</small></span><svg><use href="#i-right"/></svg>
       </summary>
-      {% if connections|length > 1 %}<div class="wg-actions">{% for c in connections %}<a class="secondary" href="?interfaces={{ c.pk }}#network"{% if c == interfaces %} aria-current="true"{% endif %}>{% if c.wg_peer_id %}WireGuard{% else %}{{ c.name }} · {{ c.get_method_display }}{% endif %}</a>{% endfor %}</div>{% endif %}
+      {% if connections|length > 1 %}<div class="wg-actions">{% for c in connections %}<a class="secondary" href="?interfaces={{ c.pk }}#network"{% if c == interfaces %} aria-current="true"{% endif %}>{% if c.wg_peer_id %}AmneziaWG{% else %}{{ c.name }} · {{ c.get_method_display }}{% endif %}</a>{% endfor %}</div>{% endif %}
       {% include "panel/interfaces.html" with c=interfaces %}
     </details>
     {% endif %}

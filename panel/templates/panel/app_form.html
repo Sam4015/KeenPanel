@@ -19,7 +19,7 @@
           <small>HTTP · {{ item.quick.host }}:{{ item.quick.port }}</small>
           <a href="?preset={{ item.kind }}" aria-label="Настроить {{ item.name }}">Настроить</a>
         </div>
-        <button type="submit" class="secondary" name="quick_app" value="{{ item.quick.token }}" aria-label="Добавить {{ item.name }} через WireGuard, порт {{ item.quick.port }}"><svg><use href="#i-plus"/></svg>Добавить</button>
+        <button type="submit" class="secondary" name="quick_app" value="{{ item.quick.token }}" aria-label="Добавить {{ item.name }} через AmneziaWG, порт {{ item.quick.port }}"><svg><use href="#i-plus"/></svg>Добавить</button>
       </form>
     {% else %}
       <a href="{% if item.existing %}{% url 'wg_app_edit' peer.router_id item.existing.pk %}{% else %}?preset={{ item.kind }}{% endif %}">
@@ -43,10 +43,10 @@
   <div class="app-heading">
     {% include "panel/app_icon.html" with kind=preset %}
     <div><h1>{% if editing %}{{ form.instance.name }}{% elif preset == "keenetic" %}Keenetic{% elif preset == "hydra" %}HydraRoute{% elif preset == "awg" %}AWG Manager{% else %}Своё приложение{% endif %}</h1>
-      <small>{{ peer.router.name }} · через WireGuard</small>
+      <small>{{ peer.router.name }} · через AmneziaWG</small>
     </div>
   </div>
-  {% if link %}<p class="setup-note">Добавляем доступ через WireGuard. Ссылка {{ link.domain }} останется доступна до её удаления.</p>{% endif %}
+  {% if link %}<p class="setup-note">Добавляем доступ через AmneziaWG. Ссылка {{ link.domain }} останется доступна до её удаления.</p>{% endif %}
   {{ form.non_field_errors }}
   {% if preset == "keenetic" %}
     {% if form.endpoint %}
@@ -54,7 +54,7 @@
       {% if form.can_login %}
       <label class="app-toggle">{{ form.auto }}<span>Входить автоматически<small>Использовать сохранённый логин и пароль от роутера.</small></span></label>
       {% else %}
-      <p class="app-intro">Войдите на странице Keenetic. Для автовхода нужен подтверждённый вход по паролю через WireGuard.</p>
+      <p class="app-intro">Войдите на странице Keenetic. Для автовхода нужен подтверждённый вход по паролю через AmneziaWG.</p>
       {% endif %}
       <details class="app-extra"{% if link or form.errors %} open{% endif %}><summary>Параметры подключения</summary>
         {{ form.name.as_field_group }}
@@ -64,9 +64,9 @@
     {% else %}
       {% if peer.rci.wg_tls_pin == "pending" %}
         <p class="app-intro">Дождитесь первого успешного подключения по HTTPS. Панель проверит роутер автоматически.</p>
-        <a class="button-link primary" href="{% url 'router' peer.router_id %}#channels">К подключению WireGuard</a>
+        <a class="button-link primary" href="{% url 'router' peer.router_id %}#channels">К подключению AmneziaWG</a>
       {% else %}
-        <p class="app-intro">Сначала подключите управление роутером через WireGuard. Панель определит адрес и порт.</p>
+        <p class="app-intro">Сначала подключите управление роутером через AmneziaWG. Панель определит адрес и порт.</p>
         <a class="button-link primary" href="{% url 'wg_access' peer.router_id %}">Подключить управление</a>
       {% endif %}
       <a class="app-alt" href="{% url 'wg_app_add' peer.router_id %}?preset=custom">Указать адрес и порт вручную</a>
@@ -82,7 +82,7 @@
     <p><label for="{{ form.login_mode.id_for_label }}">Вход{% if preset == "awg" %} в AWG Manager{% elif preset == "hydra" %} в HydraRoute{% endif %}</label>{{ form.login_mode }}</p>{{ form.login_mode.errors }}
     <small data-login-hint>Для ручного входа данные не нужны.</small>
     <p>{{ form.login.label_tag }} {{ form.login }}{% if form.login.help_text %}<span class="helptext" id="app_login_helptext">{{ form.login.help_text }}</span>{% endif %}</p>{{ form.login.errors }}
-    <p>{{ form.password.label_tag }} {{ form.password }}<span class="helptext">Сервер сохранит данные в зашифрованном виде и передаст их этому приложению через WireGuard.</span></p>{{ form.password.errors }}
+    <p>{{ form.password.label_tag }} {{ form.password }}<span class="helptext">Сервер сохранит данные в зашифрованном виде и передаст их этому приложению через AmneziaWG.</span></p>{{ form.password.errors }}
     {% if form.instance.encrypted_credentials %}<small>При переходе на ручной вход панель удалит сохранённые данные.</small>{% endif %}
   {% endif %}
   {% if preset != "keenetic" or form.endpoint %}

@@ -78,7 +78,7 @@ class ConnectionDeleteTests(TestCase):
             self.assertNotContains(page, "Удалить доступ RCI")
             self.assertNotContains(page, "lab-only")
         response = self.client.post(self.rci_path, {"confirm": "delete-rci"}, secure=True, follow=True)
-        self.assertContains(response, "Туннель WireGuard сохранён")
+        self.assertContains(response, "Туннель AmneziaWG сохранён")
         self.assertNotContains(response, "Удалить доступ RCI")
         self.peer.refresh_from_db()
         self.assertTrue(self.peer.enabled and self.peer.registered)

@@ -14,7 +14,7 @@
         </select>
       </label>
     {% endif %}
-    <small>Панель проверит сертификат через WireGuard. Пароль или токен останется на сервере панели и не попадёт в конфиг.</small>
+    <small>Панель проверит сертификат через AmneziaWG. Пароль или токен останется на сервере панели и не попадёт в конфиг.</small>
     {% if not peer.firewall_enabled and not peer.permits.exists %}{% include "panel/rule_consent.html" %}{% endif %}
     {% if not peer and rci_sources|length == 1 %}
       <button class="primary wide" name="rci_source" value="{{ rci_sources.0.value }}">Использовать вход и скачать конфиг</button>

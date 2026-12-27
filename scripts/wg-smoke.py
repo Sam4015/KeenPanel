@@ -7,6 +7,7 @@ import os
 import sqlite3
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -53,6 +54,7 @@ def smoke():
             or run("ip", "-o", "link").count("\n") or "lo:" not in run("ip", "-o", "link")):
         raise RuntimeError("Run in a new empty network namespace")
     hub = load("hub", "deploy/wireguard/hub.py")
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     cfg = load("config", "panel/wg_config.py")
     os.umask(0o077)
     run("ip", "link", "set", "lo", "up")
@@ -140,7 +142,7 @@ def connected_return_path(hub, clients, net, peers):
     client = clients[0]
     host = f"{net[1]}/32"
     vpn = str(net[2])
-    peer = run(*client, "wg", "show", "wg-test", "allowed-ips").split()
+    peer = run(*client, "awg", "show", "wg-test", "allowed-ips").split()
     assert len(peer) == 2 and peer[1] == host
     run(*client, "ip", "route", "add", "default", "via", "172.16.0.1")
     default = run(*client, "ip", "route", "show", "default")
@@ -165,7 +167,7 @@ def connected_return_path(hub, clients, net, peers):
         assert route["dev"] == "wg-test" and route["protocol"] == "kernel"
         assert reply_device() == "wg-test"
         assert run(*client, "ip", "route", "show", "default") == default
-        assert run(*client, "wg", "show", "wg-test", "allowed-ips").split() == peer
+        assert run(*client, "awg", "show", "wg-test", "allowed-ips").split() == peer
         lan_probe(hub, clients, peers)
         print(f"Linux {vpn}/{net.prefixlen}, no static route: 192.168.1.1:2222 HTTP 200, WAN unchanged")
     run(*client, "ip", "route", "del", "default", "via", "172.16.0.1")
@@ -187,8 +189,8 @@ def isolated_lan(hub, clients, net, key, public, peers):
         hub.up(net, 51871, key, 2, lan)
         refresh()
         for i, enter in enumerate(clients):
-            run(*enter, "wg", "set", "wg-test", "peer", public, "remove")
-            run(*enter, "wg", "set", "wg-test", "peer", public, "allowed-ips", f"{net[1]}/32",
+            run(*enter, "awg", "set", "wg-test", "peer", public, "remove")
+            run(*enter, "awg", "set", "wg-test", "peer", public, "allowed-ips", f"{net[1]}/32",
                 "endpoint", f"192.0.2.1:{51871 + i}", "persistent-keepalive", "25")
         for attempt in range(50):
             if all(row[0] for row in refresh().values()):
@@ -204,8 +206,8 @@ def isolated_lan(hub, clients, net, key, public, peers):
             second = next(k for k, ip in peers.items() if ip == str(net[3]))
             request["app_lan"] = {second: destinations[1]}
             assert refresh()[second][0]  # address-only changes preserve handshake
-            assert destinations[1] not in run("wg", "show", devices[0], "allowed-ips")
-            assert destinations[1] + "/32" in run("wg", "show", devices[1], "allowed-ips")
+            assert destinations[1] not in run("awg", "show", devices[0], "allowed-ips")
+            assert destinations[1] + "/32" in run("awg", "show", devices[1], "allowed-ips")
         with ExitStack() as stack:
             connections = []
             for i, ns in enumerate(clients):
@@ -244,14 +246,14 @@ with socket.create_server((sys.argv[2], 2222)) as server:
         if cycle:
             del request["app_lan"]
             assert refresh()[second][0]
-            assert destinations[1] not in run("wg", "show", devices[1], "allowed-ips")
+            assert destinations[1] not in run("awg", "show", devices[1], "allowed-ips")
             print("Per-client Home address over the isolated tunnel OK")
         request["peers"] = {}
         assert refresh() == {}
         request["peers"] = peers.copy()
         hub.main("down")
         assert run("ip", "-4", "route", "show", "table", "all") == before
-    print("Concurrent LAN via two WireGuard peers, restart and cleanup OK")
+    print("Concurrent LAN via two AmneziaWG peers, restart and cleanup OK")
 
 
 def exercise(hub, cfg, clients):
@@ -259,7 +261,7 @@ def exercise(hub, cfg, clients):
     with tempfile.TemporaryDirectory() as tmp:
         hub.STATE = Path(tmp) / "public"
         key = Path(tmp) / "hub.key"
-        key.write_text(run("wg", "genkey") + "\n")
+        key.write_text(run("awg", "genkey") + "\n")
         try:
             hub.up(net, 51871, key)
         except subprocess.CalledProcessError as exc:
@@ -273,20 +275,20 @@ def exercise(hub, cfg, clients):
 
         with ExitStack() as configs:
             for i, enter in enumerate(clients):
-                private = run("wg", "genkey")
-                client = run("wg", "pubkey", data=private + "\n")
+                private = run("awg", "genkey")
+                client = run("awg", "pubkey", data=private + "\n")
                 request["peers"][client] = str(net[2+i])
-                # Ubuntu confines wg-quick to its configuration directory.
+                # Ubuntu confines awg-quick to its configuration directory.
                 f = configs.enter_context(tempfile.NamedTemporaryFile(
-                    mode="w", dir="/etc/wireguard", suffix=".conf"))
+                    mode="w", dir="/etc/amnezia/amneziawg", suffix=".conf"))
                 rendered = cfg.render(private, net[2+i], public, "192.0.2.1:51871", net)
                 f.write(rendered)
                 config = configparser.ConfigParser()
                 config.read_string(rendered)
                 f.flush()
-                run(*enter, "ip", "link", "add", "wg-test", "type", "wireguard")
-                run(*enter, "wg", "setconf", "wg-test", "/dev/stdin",
-                    data=run("wg-quick", "strip", f.name) + "\n")
+                run(*enter, "ip", "link", "add", "wg-test", "type", "amneziawg")
+                run(*enter, "awg", "setconf", "wg-test", "/dev/stdin",
+                    data=run("awg-quick", "strip", f.name) + "\n")
                 run(*enter, "ip", "address", "add", config["Interface"]["Address"], "dev", "wg-test")
         refresh()
         for enter in clients:
@@ -300,7 +302,7 @@ def exercise(hub, cfg, clients):
             time.sleep(.2)
         else:
             raise RuntimeError("Handshake timeout")
-        endpoints = run("wg", "show", "wg-panel", "endpoints").splitlines()
+        endpoints = run("awg", "show", "wg-panel", "endpoints").splitlines()
         assert len(endpoints) == 2 and all("192.0.2.2:" in row for row in endpoints)
         for ip in request["peers"].values():
             run("ping", "-c", "1", "-W", "2", ip)
@@ -310,7 +312,7 @@ def exercise(hub, cfg, clients):
         connected_return_path(hub, clients, net, request["peers"])
         # Even if both test clients expand their AllowedIPs, forwarding must fail.
         for enter in clients:
-            run(*enter, "wg", "set", "wg-test", "peer", public, "allowed-ips", str(net))
+            run(*enter, "awg", "set", "wg-test", "peer", public, "allowed-ips", str(net))
         attempt = subprocess.run([*clients[0], "ping", "-c", "1", "-W", "1", str(net[3])],
                                  stdout=subprocess.DEVNULL, timeout=5)
         assert attempt.returncode == 1
@@ -323,7 +325,7 @@ def exercise(hub, cfg, clients):
         original = request["peers"].copy()
         request["peers"].clear()
         assert refresh() == {}
-        assert not run("wg", "show", "wg-panel", "peers")
+        assert not run("awg", "show", "wg-panel", "peers")
         hub.main("down")
         isolated_lan(hub, clients, net, key, public, original)
 

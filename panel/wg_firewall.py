@@ -37,7 +37,7 @@ def reconcile(peer, *, opener=None):
         return reconcile_apps(peer, opener=opener)
     if (peer.tunnel[0] != "online" or not hasattr(peer, "rci") or peer.rci.status != "online"
             or peer.rci.wg_tls_pin == "pending"):
-        return "WAN IPv4 · Ожидается вход через WireGuard. " + reconcile_apps(peer, opener=opener)
+        return "WAN IPv4 · Ожидается вход через AmneziaWG. " + reconcile_apps(peer, opener=opener)
 
     api = RouterACL(peer, opener=opener)
     apps = reconcile_apps(peer, api)
@@ -52,7 +52,7 @@ def reconcile(peer, *, opener=None):
 
 def reconcile_apps(peer, api=None, *, opener=None):
     if not peer.deleting and peer.firewall_enabled and not hasattr(peer, "rci") and not peer.permits.exists():
-        return "Настройте RCI через WireGuard."
+        return "Настройте RCI через AmneziaWG."
     desired = set(peer.apps.values_list("lan_ip", "port")) if peer.firewall_enabled and not peer.deleting else set()
     desired = {(ip or peer.ip, port) for ip, port in desired}
     managed = {(p.destination, p.port): p for p in peer.permits.all()}
@@ -61,7 +61,7 @@ def reconcile_apps(peer, api=None, *, opener=None):
     if not peer.enabled or not peer.registered:
         raise FirewallError("Туннель недоступен. Сверка и отзыв разрешений отложены.")
     if hasattr(peer, "rci") and peer.rci.wg_tls_pin == "pending":
-        return "Ожидаем первого подключения к Keenetic по HTTPS через WireGuard."
+        return "Ожидаем первого подключения к Keenetic по HTTPS через AmneziaWG."
     source = str(network()[1])
     api = api or RouterACL(peer, opener=opener)
     # Revocations precede new access. Never silently migrate to a different

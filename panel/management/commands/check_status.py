@@ -121,7 +121,7 @@ def probe_connection(connection, *, session=None, paired_name=None, expected_key
                 ok, version = probe_connection(candidate, session=session, expected_key=remembered.key if remembered else "")
                 if not ok:
                     connection.diagnostic_message = (candidate.diagnostic_message or
-                                                     "Не удалось подтвердить вход в RCI через WireGuard.")
+                                                     "Не удалось подтвердить вход в RCI через AmneziaWG.")
                     return False, ""
                 # Save only after the router has answered RCI. No network I/O in this transaction.
                 changes = dict(endpoint=candidate.endpoint, wg_tls_pin=candidate.wg_tls_pin,
@@ -130,7 +130,7 @@ def probe_connection(connection, *, session=None, paired_name=None, expected_key
                     if not pending_profile(connection).update(**changes):
                         raise OSError("Stale enrollment")
                     if remembered and not remembered.consume(connection):
-                        raise OSError("Stale WireGuard recovery")
+                        raise OSError("Stale AmneziaWG recovery")
                     WireGuardPeer.objects.filter(pk=connection.wg_peer_id).update(firewall_http=http)
                 connection.wg_peer.firewall_http = http
                 for field, value in changes.items():
@@ -143,7 +143,7 @@ def probe_connection(connection, *, session=None, paired_name=None, expected_key
             return False, ""
         except (OSError, ValueError) as error:
             if connection.wg_peer.tunnel[0] != "online":
-                connection.diagnostic_message = "Ожидаем подключения WireGuard. Управление настроится автоматически."
+                connection.diagnostic_message = "Ожидаем подключения AmneziaWG. Управление настроится автоматически."
             else:
                 connection.diagnostic_message = tls_diagnostic(error)
                 if session is not None and isinstance(error, (TimeoutError, ConnectionRefusedError)):
@@ -168,9 +168,9 @@ def probe_connection(connection, *, session=None, paired_name=None, expected_key
         if connection.wg_peer_id:
             if security_level_denied(error):
                 connection.diagnostic_message = (
-                    "Keenetic отклонил HTTP (403/0x1210). Выберите «Перейти на HTTPS» в разделе WireGuard."
+                    "Keenetic отклонил HTTP (403/0x1210). Выберите «Перейти на HTTPS» в разделе AmneziaWG."
                     if endpoint.scheme == "http" else
-                    "Keenetic отклонил HTTPS (403/0x1210). Проверьте доступ к управлению через WireGuard."
+                    "Keenetic отклонил HTTPS (403/0x1210). Проверьте доступ к управлению через AmneziaWG."
                 )
             elif error.code == 401:
                 if connection.auth_method == Connection.AuthMethod.TOKEN:
@@ -675,7 +675,7 @@ def _refresh(connection, manual_https, paired_name=None, *, scheduled=False):
             name = connection.router.name
             if connection.status == "online":
                 protocol = "HTTPS" if connection.endpoint.startswith("https://") else "HTTP"
-                record(connection.router.owner_id, "success", f"«{name}» · Вход RCI через WireGuard подтверждён ({protocol}).")
+                record(connection.router.owner_id, "success", f"«{name}» · Вход RCI через AmneziaWG подтверждён ({protocol}).")
             elif connection.status == "offline":
                 record(connection.router.owner_id, "warning", f"«{name}» · RCI недоступен. Проверьте карточку клиента.")
         if updated and matches:
@@ -714,6 +714,6 @@ class Command(BaseCommand):
     help = "Check Keenetic router RCI connections and diagnostics."
 
     def handle(self, *args, **options):
-        # wg_check owns the WireGuard schedule, including initial enrollment.
+        # wg_check owns the AmneziaWG schedule, including initial enrollment.
         for connection in Connection.objects.filter(wg_peer__isnull=True).select_related("router").iterator():
             refresh_connection(connection, scheduled=True)

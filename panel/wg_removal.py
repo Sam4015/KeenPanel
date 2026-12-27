@@ -1,4 +1,4 @@
-"""Remove only a dedicated Keenetic WireGuard profile, after retiring its ACLs."""
+"""Remove only a dedicated Keenetic AmneziaWG profile, after retiring its ACLs."""
 import re
 from urllib.error import HTTPError
 

@@ -1,5 +1,5 @@
 [Unit]
-Description=Dedicated KeenWEBPANEL WireGuard interface
+Description=Dedicated KeenWEBPANEL AmneziaWG interface
 After=network-online.target nftables.service
 Wants=network-online.target
 

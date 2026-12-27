@@ -1,4 +1,4 @@
-"""Check explicitly named LAN web services of an identified WireGuard peer.
+"""Check explicitly named LAN web services of an identified AmneziaWG peer.
 
 Run with python3 -I on the hub. No changes to routes, files or services.
 """
@@ -48,7 +48,7 @@ def identify(name, vpn):
 
 def allowed():
     result = {}
-    for line in run("wg", "show", DEVICE, "allowed-ips").splitlines():
+    for line in run("awg", "show", DEVICE, "allowed-ips").splitlines():
         key, *nets = line.replace(",", " ").split()
         result[key] = set(nets)
     return result
@@ -124,18 +124,18 @@ def probe(name, vpn, services):
     with (STATE / "lock").open("r") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         key = identify(name, vpn)
-        require(run("wg", "show", DEVICE, "public-key") == (STATE / "public").read_text().strip(),
+        require(run("awg", "show", DEVICE, "public-key") == (STATE / "public").read_text().strip(),
                 "Интерфейс принадлежит другому хабу.")
         source = source_address(vpn)
         initial = allowed()
         require(initial.get(key) == {vpn + "/32"} and all(
             len(nets) == 1 and next(iter(nets)).endswith("/32") and LAN + "/32" not in nets
             for nets in initial.values()), "Обнаружена нестандартная конфигурация AllowedIPs.")
-        stamps = dict(line.split() for line in run("wg", "show", DEVICE, "latest-handshakes").splitlines())
+        stamps = dict(line.split() for line in run("awg", "show", DEVICE, "latest-handshakes").splitlines())
         age = int(time.time()) - int(stamps[key])
         require(0 <= age < 180, "Нет свежего handshake. Сначала проверьте туннель.")
         print(f"{vpn} → {LAN}, handshake {age} с", flush=True)
-        args = ("wg", "set", DEVICE, "peer", key, "allowed-ips")
+        args = ("awg", "set", DEVICE, "peer", key, "allowed-ips")
         try:
             run(*args, f"{vpn}/32,{LAN}/32")
             require(allowed() == {**initial, key: {vpn + "/32", LAN + "/32"}}, "Ошибка AllowedIPs.")

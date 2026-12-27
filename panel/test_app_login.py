@@ -50,7 +50,7 @@ class AppLoginTests(TransactionTestCase):
         for page in pages:
             response = self.client.get(page, secure=True, HTTP_HOST=CONFIG["WG_PANEL_HOST"])
             self.assertContains(response, f'action="{path}"')
-            self.assertContains(response, 'aria-label="Войти в My service через WireGuard, порт 4321')
+            self.assertContains(response, 'aria-label="Войти в My service через AmneziaWG, порт 4321')
             self.assertNotContains(response, 'disabled aria-describedby="reason-')
             self.assertNotContains(response, PASSWORD)
             self.assertNotContains(response, 'name="ticket"')
@@ -161,14 +161,16 @@ class AppLoginTests(TransactionTestCase):
         with patch("panel.wireguard.socket.socket") as factory:
             sock = factory.return_value.__enter__.return_value
             sock.makefile.return_value.__enter__.return_value.readline.return_value = json.dumps(
-                {"public": KEY, "stats": {KEY: [0, 0, 0]}})
+                {"transport": "amneziawg-2.0", "public": KEY, "stats": {KEY: [0, 0, 0]}})
             reconcile(inventory())
             self.assertEqual(json.loads(sock.sendall.call_args.args[0])["app_lan"], {KEY: home})
             read = sock.makefile.return_value.__enter__.return_value.readline
-            read.side_effect = ['{"error":"sync failed"}', read.return_value]
-            reconcile(inventory())
-            self.assertNotIn("app_lan", json.loads(sock.sendall.call_args.args[0]))
+            self.assertEqual(json.loads(sock.sendall.call_args.args[0])["transport"], "amneziawg-2.0")
             from .wireguard import HubError
+            read.return_value = json.dumps({"public": KEY, "stats": {KEY: [0, 0, 0]}})
+            with self.assertRaises(HubError):
+                reconcile(inventory())
+            self.assertEqual(read.call_count, 2)
             read.side_effect = ['{"error":"hub sync failed"}']
             with self.assertRaises(HubError):
                 reconcile(inventory())

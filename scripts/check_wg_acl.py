@@ -1,4 +1,4 @@
-"""Keenetic ACL survey (read-only by default) via an existing HTTPS WireGuard RCI profile.
+"""Keenetic ACL survey (read-only by default) via an existing HTTPS AmneziaWG RCI profile.
 
 Run as the panel account from its application directory. No raw RCI output.
 """
@@ -50,12 +50,12 @@ def find_interface(records, vpn):
         if isinstance(name, str) and re.fullmatch(r"Wireguard[0-9]{1,5}", name, re.I):
             matches.append(name)
     if len(matches) != 1:
-        raise SurveyError("Не найден единственный WireGuard-интерфейс с указанным VPN IP.")
+        raise SurveyError("Не найден единственный AmneziaWG-интерфейс с указанным VPN IP.")
     return matches[0]
 
 
 def interface_groups(get, name):
-    # Avoid reading other interfaces' settings, WireGuard keys or full running-config.
+    # Avoid reading other interfaces' settings, AmneziaWG keys or full running-config.
     for path in (f"show/rc/interface/{name}/ip", f"interface/{name}/ip"):
         data = get(path)
         if not isinstance(data, dict) or rejected(data):
@@ -200,7 +200,7 @@ def detached_test(opener, endpoint, get, device, groups, hits):
         if final != before:
             raise SurveyError(f"Список {label} удалён, но изменились исходные правила или входящие привязки.")
         print(f"Список {label} создан ({creation}) и удалён ({removal}).")
-        print("Исходные правила IPv4 и входящие привязки WireGuard совпадают. Сохранение не вызывалось.")
+        print("Исходные правила IPv4 и входящие привязки AmneziaWG совпадают. Сохранение не вызывалось.")
     finally:
         signal.pthread_sigmask(signal.SIG_SETMASK, blocked)
 
@@ -215,7 +215,7 @@ def survey(name, vpn, lan, port, test_device=None):
             wg_peer__router__name=name, wg_peer__router__wireguardlease__ip=vpn,
             wg_peer__enabled=True, wg_peer__registered=True)
     except (Connection.DoesNotExist, Connection.MultipleObjectsReturned):
-        raise SurveyError("Проверьте имя, VPN IP, регистрацию и наличие профиля RCI через WireGuard.") from None
+        raise SurveyError("Проверьте имя, VPN IP, регистрацию и наличие профиля RCI через AmneziaWG.") from None
     if urlsplit(connection.endpoint).scheme != "https":
         raise SurveyError("Для этой проверки нужен профиль RCI по HTTPS.")
     # connection_opener validates ownership and pins TLS to the registered VPN IP.

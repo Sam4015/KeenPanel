@@ -1,4 +1,4 @@
-"""Small WireGuard RCI adapter for application firewall rules.
+"""Small AmneziaWG RCI adapter for application firewall rules.
 
 Commands use validated numeric addresses, generated ACL names and either
 the peer interface or a separately verified upstream interface.
@@ -137,14 +137,14 @@ class RouterACL:
     def __init__(self, peer, *, opener=None):
         url = router_endpoint(peer)
         if not url or (url.scheme == "http" and not peer.firewall_http):
-            raise FirewallError("Настройте HTTPS RCI или подтвердите HTTP внутри WireGuard.")
+            raise FirewallError("Настройте HTTPS RCI или подтвердите HTTP внутри AmneziaWG.")
         self.base = peer.rci.endpoint + "/rci/"
         self.opener = opener or connection_opener(peer.rci, purpose=(
             "Отзыв правил при удалении" if peer.deleting else "Сверка правил межсетевого экрана"))
         records = _interface_records(self.request("show/interface"))
         devices = [r.get("id") or r.get("interface-name") for r in records if r.get("address") == peer.ip]
         if len(devices) != 1 or not re.fullmatch(r"Wireguard[0-9]{1,5}", devices[0] or "", re.I | re.ASCII):
-            raise FirewallError("Не найден единственный интерфейс WireGuard с VPN IP роутера.")
+            raise FirewallError("Не найден единственный интерфейс AmneziaWG с VPN IP роутера.")
         self.device = devices[0]
         self.management = (url.hostname, url.port)
         self.addresses = []

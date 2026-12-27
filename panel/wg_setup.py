@@ -1,4 +1,4 @@
-"""Set up WireGuard management from new credentials or a saved connection on the same router."""
+"""Set up AmneziaWG management from new credentials or a saved connection on the same router."""
 import hashlib
 from urllib.parse import urlsplit
 
@@ -36,12 +36,12 @@ class LocalAccess(forms.Form):
     """Offer server-defined destinations only. A posted value is never a URL to dial."""
     wg_address = forms.ChoiceField(label="Адрес управления", required=False)
     wg_lan = forms.ChoiceField(required=False)
-    wg_http = forms.BooleanField(label="Разрешить HTTP только внутри WireGuard", required=False)
+    wg_http = forms.BooleanField(label="Разрешить HTTP только внутри AmneziaWG", required=False)
 
     def __init__(self, *args, peer=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.lan = lan_address(peer.ip if peer else None)
-        vpn = peer.ip if peer else "IP WireGuard"
+        vpn = peer.ip if peer else "IP AmneziaWG"
         self.fields["wg_lan"].choices = [(self.lan, self.lan)] if self.lan else []
         choices = [("", "Автоматически · сначала HTTPS")]
         if self.lan:
@@ -158,7 +158,7 @@ def configure(peer, source_value, allow_rules, *, creating=False, login=None, lo
         peer.firewall_enabled = True
         peer.firewall_checked_at = None
         peer.firewall_message = ("Ожидается фоновая проверка." if source_value or login else
-                                 "Настройте HTTPS RCI или HTTP внутри WireGuard.")
+                                 "Настройте HTTPS RCI или HTTP внутри AmneziaWG.")
         peer.save(update_fields=["firewall_enabled", "firewall_checked_at", "firewall_message"])
 
 

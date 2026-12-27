@@ -3,12 +3,15 @@ import base64
 import fcntl
 import json
 import os
+import runpy
 import socket
 import subprocess
 import sys
 from ipaddress import IPv4Address, IPv4Network
 from pathlib import Path
 
+# systemd invokes Python with -I. Load only the pinned root-owned sibling.
+AWG = runpy.run_path(str(Path(__file__).with_name("awg2.py")))
 DEVICE = "wg-panel"
 TABLE = "keen_wg_panel"
 STATE = Path("/run/keen-wg/public")
@@ -80,12 +83,19 @@ def up(net, port, key, slots=0, lan=""):
     run("nft", "-f", "-", data=RULES.replace(f'"{DEVICE}"', names))
     created = []
     try:
-        private = key.read_text()
+        private = key.read_text().strip()
+        public = run("awg", "pubkey", data=private + "\n")
+        decode_key(public)
+        settings = AWG["profile"](public)
         for index, dev in enumerate(devices):
-            run("ip", "link", "add", dev, "type", "wireguard")
+            run("ip", "link", "add", dev, "type", "amneziawg")
             created.append(dev)
-            run("wg", "set", dev, "listen-port", str(port + index), "private-key", "/dev/stdin",
-                data=private)
+            run("awg", "setconf", dev, "/dev/stdin",
+                data=f"[Interface]\nPrivateKey = {private}\nListenPort = {port + index}\n{settings}")
+            # Never log showconf (it contains the private key). Reject kernels
+            # that silently drop S3/S4 or collapse the H ranges to one value.
+            if not set(settings.splitlines()).issubset(run("awg", "showconf", dev).splitlines()):
+                raise RuntimeError("The kernel and awg tools must support AmneziaWG 2.0")
             prefix = 32 if index else net.prefixlen
             run("ip", "address", "add", f"{net[1]}/{prefix}", "dev", dev)
             if slots:
@@ -95,8 +105,7 @@ def up(net, port, key, slots=0, lan=""):
             run("ip", "link", "set", dev, "mtu", "1380", "up")
             if index:
                 run("ip", "route", "add", f"{net[2 + index]}/32", "dev", dev, "src", str(net[1]))
-        public = run("wg", "show", DEVICE, "public-key")
-        decode_key(public)
+        verify_devices(devices, port, public)
         STATE.with_name("layout").write_text(json.dumps([str(net), port, slots, lan]))
         STATE.write_text(public)
     except Exception:
@@ -131,7 +140,7 @@ def config(net, public, peers):
 def snapshot():
     return {key: allowed.removesuffix("/32")
             for key, allowed in (line.split() for line in
-                                 run("wg", "show", DEVICE, "allowed-ips").splitlines())}
+                                 run("awg", "show", DEVICE, "allowed-ips").splitlines())}
 
 
 def replace(old, desired):
@@ -144,12 +153,12 @@ def replace(old, desired):
         if old.get(key) != ip:
             args.extend(("peer", key, "allowed-ips", ip + "/32"))
     if args:
-        run("wg", "set", DEVICE, *args)
+        run("awg", "set", DEVICE, *args)
 
 
 def sync(net, port, request, public):
     if (set(request) != {"network", "port", "peers"} or request["network"] != str(net)
-            or request["port"] != port or run("wg", "show", DEVICE, "listen-port") != str(port)):
+            or request["port"] != port or run("awg", "show", DEVICE, "listen-port") != str(port)):
         raise ValueError()
     run("nft", "list", "table", "inet", TABLE)
     desired = config(net, public, request["peers"])
@@ -161,10 +170,10 @@ def sync(net, port, request, public):
             if snapshot() != request["peers"]:
                 raise RuntimeError()
         stats = {}
-        for line in run("wg", "show", DEVICE, "latest-handshakes").splitlines():
+        for line in run("awg", "show", DEVICE, "latest-handshakes").splitlines():
             key, stamp = line.split()
             stats[key] = [int(stamp)]
-        for line in run("wg", "show", DEVICE, "transfer").splitlines():
+        for line in run("awg", "show", DEVICE, "transfer").splitlines():
             key, rx, tx = line.split()
             stats[key].extend((int(rx), int(tx)))
         if set(stats) != set(request["peers"]):
@@ -178,7 +187,7 @@ def sync(net, port, request, public):
 
 def rows(devices, field):
     # Batch reads keep refresh time independent of the number of empty slots.
-    for line in run("wg", "show", "all", field).splitlines():
+    for line in run("awg", "show", "all", field).splitlines():
         device, *fields = line.replace(",", " ").split()
         if device in devices:
             yield device, fields
@@ -206,7 +215,7 @@ def isolated_sync(net, port, request, public, devices, lan):
     def private_host(value):
         if not isinstance(value, str) or str(IPv4Address(value)) != value or value == lan:
             raise ValueError("Invalid application IP")
-        layout(net, port, len(devices), value)  # RFC1918 outside the WireGuard pool
+        layout(net, port, len(devices), value)  # RFC1918 outside the AmneziaWG pool
         return value
 
     desired = {ips[ip]: (key, "") for key, ip in peers.items()}
@@ -244,7 +253,7 @@ def isolated_sync(net, port, request, public, devices, lan):
             vpn = net[devices.index(dev) + 2]
             allowed = f"{vpn}/32,{lan}/32" + (f",{address}/32" if address else "")
             args.extend(("peer", key, "allowed-ips", allowed))
-        run("wg", "set", dev, *args)
+        run("awg", "set", dev, *args)
 
     old = read()
     changed = []
@@ -275,6 +284,8 @@ def main(action):
     request = None
     if action == "sync":
         request = json.loads(sys.stdin.buffer.readline(350000))
+        if request.pop("transport", None) != AWG["TRANSPORT"]:
+            raise ValueError("Incompatible panel transport")
     with STATE.with_name("lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if action == "up":
@@ -299,7 +310,7 @@ def main(action):
                 raise ValueError("Restart hub after a configuration change")
             result = (isolated_sync(net, port, request, public, devices, lan) if slots
                       else sync(net, port, request, public))
-            print(json.dumps(result))
+            print(json.dumps(dict(result, transport=AWG["TRANSPORT"])))
 
 
 if __name__ == "__main__":

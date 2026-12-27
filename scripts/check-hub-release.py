@@ -1,4 +1,4 @@
-"""Read-only comparison before an ordinary update on a WireGuard installation."""
+"""Read-only comparison before an ordinary update on an AmneziaWG installation."""
 from pathlib import Path
 import sqlite3
 import sys
@@ -6,7 +6,7 @@ import sys
 
 def verify(source, app, database):
     files = ["manage.py", "settings.py", "wsgi.py", "requirements.txt",
-             "deploy/wireguard/hub.py", "deploy/keenetic-traffic.service"]
+             "deploy/wireguard/hub.py", "deploy/wireguard/awg2.py", "deploy/keenetic-traffic.service"]
     for path in (source / "panel").rglob("*"):
         if path.is_file() and path.suffix in {".py", ".html", ".js", ".css"} and not path.name.startswith("test"):
             files.append(str(path.relative_to(source)))
@@ -20,7 +20,7 @@ def verify(source, app, database):
     missing = {p.stem for p in (source / "panel/migrations").glob("[0-9]*.py")} - applied
     if differences or missing:
         print("Отличаются файлы или миграции:", ", ".join(sorted(differences + list(missing))))
-        sys.exit("Для обновления хаба нужен отдельный перенос с сохранением прав и настроек WireGuard.")
+        sys.exit("Для обновления хаба нужен отдельный перенос с сохранением прав и настроек AmneziaWG.")
 
 
 if __name__ == "__main__":
