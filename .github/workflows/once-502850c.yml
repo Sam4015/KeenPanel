@@ -17,7 +17,7 @@ jobs:
       github.repository == 'Sam4015/KeenWEBPANEL' &&
       github.actor == 'Sam4015' &&
       github.ref == 'refs/heads/develop' &&
-      github.event.before == '502850c61027ae5328ed0bf749b303e4cf731581' &&
+      github.event.before == '5252470fe03efec4e1a85d9200606a6be3ec0f46' &&
       github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 8
@@ -35,7 +35,7 @@ jobs:
           python-version: '3.12'
       - run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 502850c61027ae5328ed0bf749b303e4cf731581
+          test "$(git rev-parse HEAD^)" = 5252470fe03efec4e1a85d9200606a6be3ec0f46
           git diff --exit-code HEAD^ HEAD -- panel manage.py settings.py wsgi.py requirements.txt deploy
           bash -n scripts/update.sh
           python -m pip install -r requirements.txt
@@ -114,7 +114,7 @@ jobs:
     needs: verify
     if: >-
       github.run_attempt == 1 &&
-      github.event.before == '502850c61027ae5328ed0bf749b303e4cf731581' &&
+      github.event.before == '5252470fe03efec4e1a85d9200606a6be3ec0f46' &&
       github.actor == 'Sam4015'
     runs-on: ubuntu-latest
     timeout-minutes: 15

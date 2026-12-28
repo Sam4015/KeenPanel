@@ -260,12 +260,12 @@ def main():
         # release passes its health checks. Never restore revoked keys on failure.
         try:
             if production:
-                active = {}
+                handshakes = {}
                 for dev in devices:
                     for line in run("awg", "show", dev, "latest-handshakes").splitlines():
                         key, stamp = line.split()
-                        active[key] = int(stamp)
-                check(all(key in active and time.time() - active[key] > 180 for key in removed), "Peer reconnected")
+                        handshakes[key] = int(stamp)
+                check(all(key in handshakes and time.time() - handshakes[key] > 180 for key in removed), "Peer reconnected")
                 manage("shell", "-c", "GROUP=" + repr(group) + "\n" + FINALIZE, database=DB)
                 expected = {}
                 for key, rows in state.items():
