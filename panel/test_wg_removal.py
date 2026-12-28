@@ -261,13 +261,13 @@ class ProfileRemovalTests(TestCase):
         self.failure = ""
         self.complete(Result.CONFIRMED)
 
-    def test_compact_app_shortcuts_keep_targets_without_arrows(self):
+    def test_compact_app_shortcuts_show_only_names_and_keep_targets(self):
         for name, port, mode in (("AWG Manager", 2222, "manual"), ("Keenetic", 443, "router")):
             self.peer.apps.create(name=name, port=port, scheme="https", login_mode=mode)
         page = self.client.get("/clients/", secure=True).content.decode()
         links = page.split('class="quick-links">', 1)[1].split('class="row-actions"', 1)[0]
-        self.assertIn("AWG Manager · 2222", links)
-        self.assertIn("Keenetic · 443", links)
+        self.assertIn('>AWG Manager</span>', links)
+        self.assertIn('>Keenetic</span>', links)
         self.assertEqual(links.count('target="_blank"'), 2)
         self.assertNotIn("<svg", links)
 
