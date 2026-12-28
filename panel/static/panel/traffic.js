@@ -28,7 +28,7 @@
     return {start, step:5, rows};
   }
 
-  function chart(canvas, series, bars, mini = false) {
+  function chart(canvas, series, mini = false) {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h) return;
     const ratio = Math.min(3, window.devicePixelRatio || 1);
@@ -40,24 +40,24 @@
     const color = name => css.getPropertyValue("--" + name).trim();
     const colors = [color("blue"), color("teal")];
     const {rows, step, start} = series, period = step * rows.length;
-    const values = rows.map(r => r && [0,1].map(j => bars ? r[j] : r[j] * 8 / r[2]));
+    const values = rows.map(r => r && [0,1].map(j => mini ? r[j] * 8 / r[2] : r[j]));
     const peak = Math.max(1, ...values.flat());
-    const units = bars ? ["Б","КБ","МБ","ГБ","ТБ"] : ["бит/с","кбит/с","Мбит/с","Гбит/с"];
-    const power = Math.min(units.length - 1, Math.floor(Math.log10(peak) / 3));
-    const divisor = 1000 ** power;
-    const base = 10 ** Math.floor(Math.log10(peak / divisor / 4));
-    const tick = Math.ceil(peak / divisor / 4 / base) * base;
-    const max = tick * 4 * divisor;
+    let max = peak;
     const left = mini ? 0 : 39, right = w - (mini ? 0 : 7);
     const top = mini ? 2 : 10, bottom = h - (mini ? 2 : 25);
     const dx = (right - left) / values.length;
     const x = i => left + dx * (i + 0.5);
     const y = n => bottom - (bottom - top) * n / max;
     if (!mini) {
+      const units = ["Б","КБ","МБ","ГБ","ТБ"];
+      const power = Math.min(units.length - 1, Math.floor(Math.log10(peak) / 3));
+      const divisor = 1000 ** power;
+      const base = 10 ** Math.floor(Math.log10(peak / divisor / 4));
+      const tick = Math.ceil(peak / divisor / 4 / base) * base;
+      max = tick * 4 * divisor;
       const panel = canvas.closest(".traffic-detail");
       const stepLabel = step < 60 ? step+" с" : step < 3600 ? step/60+" мин" : step/3600+" ч";
-      panel.querySelector("[data-scale]").textContent =
-        (bars ? "Трафик за " + stepLabel : step > 5 ? "Средняя скорость за " + stepLabel : "Скорость") + ", " + units[power];
+      panel.querySelector("[data-scale]").textContent = "Трафик за " + stepLabel + ", " + units[power];
       ctx.font = "11px system-ui, sans-serif";
       ctx.fillStyle = color("muted");
       ctx.textAlign = "right";
@@ -78,10 +78,10 @@
       const inspect = event => {
         const pos = event.clientX - canvas.getBoundingClientRect().left;
         const i = Math.min(values.length-1, Math.max(0,Math.floor((pos-left)/dx)));
-        const point = values[i], pretty = bars ? bytes : rate;
+        const point = values[i];
         output.hidden = false;
         output.textContent = stamp(start+step*(i+1),period,true) + (point ?
-          "\n↓ " + pretty(point[0]) + "\n↑ " + pretty(point[1]) : "\nНет замера");
+          "\n↓ " + bytes(point[0]) + "\n↑ " + bytes(point[1]) : "\nНет замера");
         output.style.left = Math.max(0,Math.min(w-output.offsetWidth,x(i)+(pos>w/2?-output.offsetWidth-9:9))) + "px";
       };
       canvas.onpointermove = canvas.onpointerdown = inspect;
@@ -90,14 +90,14 @@
 
     colors.forEach((c,j) => {
       ctx.fillStyle = ctx.strokeStyle = c;
-      if (bars) {
+      if (!mini) {
         values.forEach((r,i) => {
           if (!r) return;
           ctx.fillRect(x(i) + (j ? .02 : -.43)*dx, y(r[j]), dx*.41, bottom-y(r[j]));
         });
         return;
       }
-      ctx.lineWidth = mini ? 1.4 : 2;
+      ctx.lineWidth = 1.4;
       ctx.lineJoin = "round";
       let first = -1;
       values.forEach((v,i) => {
@@ -112,7 +112,7 @@
           gradient.addColorStop(0,c); gradient.addColorStop(1,"transparent");
           ctx.save(); ctx.globalAlpha=.22; ctx.fillStyle=gradient; ctx.fill(); ctx.restore();
         }
-        ctx.beginPath(); ctx.arc(x(i), y(v[j]), mini?1.5:3, 0, 2*Math.PI); ctx.fill();
+        ctx.beginPath(); ctx.arc(x(i), y(v[j]), 1.5, 0, 2*Math.PI); ctx.fill();
         first = -1;
       });
     });
@@ -123,7 +123,7 @@
     if (!template || !network) return;
     const status = panel.querySelector("[data-traffic-status]");
     const rows = Array.from(panel.querySelectorAll(".diagnostic-interface"));
-    let open = null, period = 300, bars = false, paused = false, data = null, history = null;
+    let open = null, period = null, paused = false, data = null, history = null;
     let timer, pending, started = Date.now();
     const active = () => network.open && !document.hidden && !paused;
     const key = () => open?.dataset.interfaceId || "";
@@ -143,15 +143,15 @@
         if (!series) info.textContent = "Загружаем измерения…";
         else if (!data.online) info.textContent = "Подключение недоступно. За выбранный период нет измерений.";
         else if (data.stamp && !data.known.includes(key())) info.textContent = "Роутер не передал счётчики этого интерфейса.";
-        else if (period === 300) info.textContent = "Для расчёта скорости нужны два замера.";
+        else if (period === 300) info.textContent = "Для расчёта трафика нужны два замера.";
         else info.textContent = "За выбранный период пока нет измерений.";
         return;
       }
-      chart(plot.querySelector("canvas"), series, bars);
+      chart(plot.querySelector("canvas"), series);
       const measured = samples.reduce((sum,r) => sum+r[2],0);
       info.textContent = measured < period*.97 ?
         "Данные за часть периода. Пропуски не входят в расчёт." : "";
-      if (period >= 86400) info.textContent += " Скорость усреднена между замерами.";
+      if (period >= 86400) info.textContent += " Трафик между замерами распределён равномерно.";
       for (let j=0; j<2; j++) {
         totals[j].textContent = bytes(samples.reduce((sum,r)=>sum+r[j],0));
         totals[2+j].textContent = rate(series.peaks?.[j] ?? Math.max(...samples.map(r=>r[j]*8/r[2])));
@@ -161,7 +161,7 @@
     function draw() {
       if (!data || !network.open) return;
       const fresh = data.online && data.stamp && data.now-data.stamp <= 15;
-      if (!open) status.textContent = "Выберите интерфейс для измерения скорости";
+      if (!open) status.textContent = "Выберите интерфейс для просмотра трафика";
       else if (period > 300) status.textContent = "Сохранённая история · фоновый замер каждые 180 мин";
       else if (paused) status.textContent = "Пауза · " + stamp(data.now,300,true);
       else if (!data.online) status.textContent = "Нет связи с роутером · доступна сохранённая история";
@@ -179,7 +179,7 @@
         }
         if (samples.length) {
           const canvas = spark.firstElementChild || spark.appendChild(document.createElement("canvas"));
-          chart(canvas,liveSeries(data,id),false,true);
+          chart(canvas,liveSeries(data,id),true);
         } else spark.replaceChildren();
       }
       detail();
@@ -228,9 +228,10 @@
         const row = btn.closest(".diagnostic-interface"), same = row===open;
         close();
         if (!same) {
-          open=row; period=300; bars=false; started=Date.now();
+          open=row; started=Date.now();
           const box = row.querySelector(".traffic-detail");
           box.append(template.content.cloneNode(true));
+          period=Number(box.querySelector('[data-period][aria-pressed="true"]').dataset.period);
           box.hidden=false;
           btn.setAttribute("aria-expanded","true");
           detail();
@@ -241,15 +242,18 @@
         btn.textContent=paused?"Продолжить":"Пауза";
         btn.setAttribute("aria-pressed",String(paused));
         draw(); poll();
-      } else if (btn.matches("[data-period],[data-chart]")) {
+      } else if (btn.hasAttribute("data-period")) {
         for (const item of btn.parentElement.children) item.setAttribute("aria-pressed",String(item===btn));
         open.querySelector("output").hidden=true;
-        if (btn.dataset.chart) bars=btn.dataset.chart==="bytes";
-        else {
-          period=Number(btn.dataset.period); history=null;
-          if (paused) open.querySelector("[data-pause]").click();
-          else poll();
+        period=Number(btn.dataset.period); history=null; started=Date.now();
+        const pause = open.querySelector("[data-pause]");
+        pause.hidden = period !== 300;
+        if (paused) {
+          paused=false;
+          pause.textContent="Пауза";
+          pause.setAttribute("aria-pressed","false");
         }
+        poll();
         detail();
       }
     });

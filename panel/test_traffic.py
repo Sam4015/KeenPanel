@@ -34,6 +34,15 @@ class TrafficTests(TestCase):
             checked_at=timezone.now(), interfaces_data=normalize_interfaces(SOURCE))
         self.path = f"/routers/{self.router.pk}/connections/{self.c.pk}/interfaces/traffic/"
 
+    def test_interface_opens_stored_traffic_by_default(self):
+        page = self.client.get(f"/routers/{self.router.pk}/", secure=True)
+        self.assertNotContains(page, "data-chart=")
+        self.assertContains(page, 'data-period="86400" aria-pressed="true"')
+        self.assertContains(page, 'data-period="300" aria-pressed="false"')
+        result = self.client.post(self.path, {"interface": HOME, "period": 86400}, secure=True)
+        self.assertIn("history", result.json())
+        self.assertFalse(TrafficWatch.objects.exists())
+
     def test_only_live_graph_starts_worker_even_after_restart(self):
         for data in ({}, {"interface": HOME, "period": 3600}):
             self.assertEqual(self.client.post(self.path, data, secure=True).status_code, 200)
