@@ -15,7 +15,39 @@
   <link rel="icon" type="image/svg+xml" sizes="any" href="{% static 'panel/pwa/v1/favicon.svg' %}">
   <link rel="apple-touch-icon" sizes="180x180" href="{% static 'panel/pwa/v1/apple-touch-icon-180.png' %}">
   <script src="{% static 'panel/pwa.js' %}?v=1" defer></script>
-  <link rel="stylesheet" href="{% static 'panel/app.css' %}?v=wireguard-client-ui-19">
+  <link rel="stylesheet" href="{% static 'panel/app.css' %}?v=wireguard-client-ui-20">
+  {% if user.is_authenticated %}
+  <style>@media (prefers-reduced-motion:no-preference) { @view-transition { navigation:auto } }</style>
+  <script>
+    // Keep the browser's own history, form submissions and same-origin navigation.
+    window.addEventListener("pagereveal", event => {
+      const transition = event.viewTransition;
+      if (!transition) return;
+      const previous = window.navigation?.activation?.from;
+      if (!previous?.url || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        transition.skipTransition();
+        return;
+      }
+      const from = new URL(previous.url);
+      if (from.pathname === location.pathname || document.querySelector("dialog[open]")) {
+        transition.skipTransition();
+        return;
+      }
+      function position(path) {
+        if (path === "/") return 0;
+        if (path === "/clients/") return 1;
+        if (path.startsWith("/routers/")) return 2 + path.split("/").filter(Boolean).length / 10;
+        if (path === "/settings/") return 3;
+        return 4;
+      }
+      const back = window.navigation.activation.navigationType === "traverse"
+        ? previous.index > window.navigation.currentEntry.index
+        : position(from.pathname) > position(location.pathname);
+      document.documentElement.toggleAttribute("data-back", back);
+      transition.finished.finally(() => document.documentElement.removeAttribute("data-back"));
+    });
+  </script>
+  {% endif %}
   {% block styles %}{% endblock %}
   <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'light'}catch(e){}</script>
 </head>
@@ -33,7 +65,7 @@
       <div class="row">{% if request.is_secure %}<span class="badge online"><i></i>HTTPS</span>{% endif %}{% if not user.must_change_password %}{% include "panel/notifications.html" %}{% endif %}<button class="square" id="theme-toggle" aria-label="Сменить тему"><svg><use href="#i-theme"/></svg></button></div>
     </header>
 {% endif %}
-<main data-clients-url="{% url 'clients' %}" class="{% if user.is_authenticated %}shell{% else %}login-shell{% endif %}">
+<main data-page="{{ request.resolver_match.url_name }}" data-owner="{{ user.pk|default:'' }}" data-clients-url="{% url 'clients' %}" class="{% if user.is_authenticated %}shell{% else %}login-shell{% endif %}">
   {% for message in messages %}<div class="notice {{ message.tags }}" role="status">{{ message }}</div>{% endfor %}
   {% block content %}{% endblock %}
 </main>
@@ -43,5 +75,5 @@
 </div>
 {% include "panel/create_dialog.html" with form=client_create_form %}
 {% endif %}
-<script src="{% static 'panel/app.js' %}?v=firmware-status-20261212-v8-client-ui-23" defer></script>
+<script src="{% static 'panel/app.js' %}?v=firmware-status-20261212-v8-client-ui-24" defer></script>
 </body></html>
