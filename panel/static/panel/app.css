@@ -302,7 +302,12 @@ input:is([type=checkbox],[type=radio]) { width:20px; height:20px; flex:none; mar
 .panel-card { display:flex; gap:12px; flex-wrap:wrap; align-items:center }
 .panel-info { flex:1 }
 .panel-info svg { width:14px; height:14px }
-.count { font-size:16px; color:var(--muted) }
+h1:has(> .count) { display:flex; align-items:center; gap:10px }
+.count {
+  padding:0 8px; min-width:26px; border-radius:24px; text-align:center;
+  font-size:14px; line-height:26px; font-weight:600; letter-spacing:normal; font-variant-numeric:tabular-nums;
+  background:var(--soft); color:var(--blue);
+}
 .search { position:relative; margin:0; width:min(320px,100%) }
 .search svg { position:absolute; top:13px; left:14px; color:var(--muted) }
 .search input[type=search] { margin:0; padding-left:42px }

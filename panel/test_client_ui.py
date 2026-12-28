@@ -21,6 +21,39 @@ class ClientInterfaceTests(TestCase):
         WireGuardLease.objects.create(router=router, ip="10.77.0.2")
         return WireGuardPeer.objects.create(router=router, public=KEY, registered=True)
 
+    def test_overview_badges_follow_connection_and_tunnel_changes(self):
+        def check(online, offline, unknown):
+            page = self.client.get("/", secure=True)
+            self.assertContains(page, f"{online} из {online + offline + unknown} онлайн")
+            for label, count in (("Офлайн", offline), ("Нет данных", unknown)):
+                if count:
+                    self.assertContains(page, f"{label} · {count}", count=1)
+                else:
+                    self.assertNotContains(page, f"{label} ·")
+            revision = self.client.get("/clients/", secure=True, HTTP_ACCEPT="application/json").json()["revision"]
+            self.assertEqual(revision, page.context["inventory_revision"])
+            return revision
+
+        check(0, 0, 0)
+        peer = self.provision(Router.objects.create(owner=self.owner, name="Home"), "create")
+        direct = Router.objects.create(owner=self.owner, name="Office").connections.create(
+            name="Direct", method="direct", endpoint="https://office.example.com", status="online")
+        missing = check(1, 0, 1)
+        direct.status = "offline"
+        direct.save()
+        self.assertNotEqual(missing, check(0, 1, 1))
+        peer.checked_at = peer.handshake = timezone.now()
+        peer.save()
+        offline = check(1, 1, 0)
+        peer.handshake -= timedelta(minutes=5)
+        peer.save()
+        self.assertNotEqual(offline, check(0, 2, 0))
+        peer.handshake = timezone.now()
+        peer.save()
+        direct.status = "online"
+        direct.save()
+        check(2, 0, 0)
+
     def test_delete_uses_one_confirmation_for_all_clients(self):
         router = Router.objects.create(owner=self.owner, name="Lab")
         peer = self.provision(router, "create")

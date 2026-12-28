@@ -5,7 +5,12 @@
 <header class="page-head" data-inventory="{{ inventory_revision }}"><h1>Обзор сети</h1></header>
 <section class="card hero summary-bar">
   <div class="row">{% include "panel/device.html" %}<div><h2>{{ active_count }} из {{ router_count }} онлайн</h2><small>Клиенты сети</small></div></div>
-  <div class="row wrap"><span class="badge offline"><i></i>Офлайн · {{ offline_count }}</span><span class="badge unknown"><i></i>Нет данных · {{ unknown_count }}</span></div>
+  {% if offline_count or unknown_count %}
+    <div class="row wrap">
+      {% if offline_count %}<span class="badge offline"><i></i>Офлайн · {{ offline_count }}</span>{% endif %}
+      {% if unknown_count %}<span class="badge unknown"><i></i>Нет данных · {{ unknown_count }}</span>{% endif %}
+    </div>
+  {% endif %}
   <a class="primary" href="{% url 'clients' %}">К клиентам <svg><use href="#i-right"/></svg></a>
 </section>
 {% if not router_count %}

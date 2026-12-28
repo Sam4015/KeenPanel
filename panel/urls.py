@@ -13,6 +13,7 @@ from . import notifications as messages
 from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
+from django.db.models import Prefetch
 from django.http import HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import path, reverse
@@ -73,20 +74,16 @@ def current_routers(owner):
     return Router.objects.filter(owner=owner).exclude(wg__deleting=True)
 
 
-def inventory_revision(rows):
-    return sha256(repr(sorted(rows)).encode()).hexdigest()[:20]
-
-
 def loaded_revision(routers):
-    # Match the inexpensive JSON poll using the rows already loaded for HTML.
+    # Include changes in tunnel freshness, but not every new handshake timestamp.
     def state(router):
         peer = getattr(router, "wg", None)
-        if not peer:
-            return router.pk, None, None, None
-        rci = next((c for c in router.connections.all() if c.wg_peer_id == peer.pk), None)
-        return router.pk, peer.enabled, peer.registered, rci.status if rci else None
+        tunnel = (peer.enabled, peer.registered, peer.tunnel[0]) if peer else None
+        connections = sorted((c.pk, c.wg_peer_id, c.status) for c in router.connections.all())
+        return router.pk, tunnel, connections
 
-    return inventory_revision(state(router) for router in routers)
+    rows = sorted(state(router) for router in routers)
+    return sha256(repr(rows).encode()).hexdigest()[:20]
 
 
 @must_rotate
@@ -185,10 +182,13 @@ def clients(request):
     deleting = WireGuardPeer.objects.filter(router__owner=request.user, deleting=True)
     if request.headers.get("Accept") == "application/json":
         pending = list(deleting.values_list("router_id", "firewall_checked_at"))
+        statuses = active.select_related("wg").only(
+            "pk", "wg__enabled", "wg__registered", "wg__checked_at", "wg__handshake"
+        ).prefetch_related(Prefetch("connections", queryset=Connection.objects.only("router_id", "wg_peer_id", "status")))
         return JsonResponse({
             "deleting": [pk for pk, _ in pending],
             "paused": [pk for pk, checked in pending if checked],
-            "revision": inventory_revision(active.values_list("pk", "wg__enabled", "wg__registered", "wg__rci__status")),
+            "revision": loaded_revision(statuses),
         })
     routers = active.select_related("wg__rci", "wireguardlease").prefetch_related(
         "connections", "wg__apps")
