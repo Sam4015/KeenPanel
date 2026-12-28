@@ -7,12 +7,15 @@ from django.urls import reverse
 from django.views.decorators.http import require_safe
 
 
+APP_NAME = "KeenPanel"
+
+
 @require_safe
 def manifest(request):
     home = reverse("overview")
     return JsonResponse({
-        "name": "KeenWEBPANEL",
-        "short_name": "KeenPanel",
+        "name": APP_NAME,
+        "short_name": APP_NAME,
         "lang": "ru",
         "id": home,
         "scope": home,

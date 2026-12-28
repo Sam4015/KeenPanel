@@ -4,8 +4,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Панель{% endblock %} · KeenWEBPANEL</title>
+  <title>{% block title %}Панель{% endblock %} · KeenPanel</title>
   <meta name="theme-color" content="#ffffff">
+  <meta name="application-name" content="KeenPanel">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="KeenPanel">
@@ -23,7 +24,7 @@
 {% if user.is_authenticated %}
 <div class="app-frame">
   <aside class="sidebar">
-    <a class="brand" href="{% url 'overview' %}"><img class="brand-icon" src="{% static 'panel/pwa/v1/icon-192.png' %}" alt="">Keen<span>WebPanel</span></a>
+    <a class="brand" href="{% url 'overview' %}"><img class="brand-icon" src="{% static 'panel/pwa/v1/icon-192.png' %}" alt="">Keen<span>Panel</span></a>
     {% include "panel/navigation.html" with nav_class="side-nav" %}
     <div class="profile"><span class="symbol">{{ user.username|first|upper }}</span><div>{{ user.username }}<small>Учётная запись</small></div></div>
   </aside>

@@ -17,7 +17,7 @@ def build(host, address, output):
     lan = [f"{scheme}://{ip}/*" for scheme in ("http", "https")]
     manifest = {
         "manifest_version": 3,
-        "name": "KeenWEBPANEL · Подключение Keenetic",
+        "name": "KeenPanel · Подключение Keenetic",
         "version": "1.1.0",
         "description": f"Связать профиль AmneziaWG на {ip} с карточкой на {host}.",
         "host_permissions": lan,
