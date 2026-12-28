@@ -6,12 +6,14 @@ from time import time
 from urllib.parse import urlsplit
 from urllib.request import Request
 
+from django.db import IntegrityError, transaction
 from django.http import HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
 from .models import Connection, TrafficFrame, TrafficWatch
+from .traffic_periods import crosses_boundary, summaries, update_periods
 from .wg_transport import valid_endpoint
 
 DAY = 86400
@@ -110,24 +112,36 @@ def record(c, values, now):
         ttl = DAY + IDLE
     if last is None or now // 3600 != last // 3600:
         ttl = 30 * DAY + margin(30 * DAY)
-    TrafficFrame.objects.create(connection=c, stamp=now, expires=now + ttl, counters=values)
+    # Write first inside the transaction so concurrent SQLite collectors
+    # never have to upgrade a shared read lock. A second writer can race
+    # with the timestamp check above, especially during a live view.
+    try:
+        with transaction.atomic():
+            TrafficFrame.objects.create(connection=c, stamp=now, expires=now + ttl, counters=values)
+            if not c.traffic_frames.filter(stamp__gt=now).exists():
+                update_periods(c, interface_map(c), values, now)
+    except IntegrityError:
+        if not c.traffic_frames.filter(stamp=now).exists():
+            raise
 
 
-def differences(frames, max_gap):
+def differences(frames, max_gap, breaks=None):
     """Deltas only between adjacent valid observations of the same interface."""
     for (before, left), (after, right) in zip(frames, frames[1:]):
         dt = after - before
         if not 0 < dt <= max_gap:
             continue
         for key in right.keys() & left.keys():
+            if breaks and crosses_boundary(breaks, key, before, after):
+                continue
             rx, tx = (a - b for a, b in zip(right[key], left[key]))
             if rx >= 0 and tx >= 0:
                 yield key, before, after, rx, tx
 
 
-def recent(frames, now):
+def recent(frames, now, breaks=None):
     series = {}
-    for key, before, after, rx, tx in differences(frames, LIVE * 3):
+    for key, before, after, rx, tx in differences(frames, LIVE * 3, breaks):
         if after > now - IDLE:
             series.setdefault(key, []).append([after, rx, tx, after - before])
     return series
@@ -138,14 +152,14 @@ def margin(period):
     return 3 * 3600 + 600 if period >= DAY else 420
 
 
-def history(frames, now, period, key):
+def history(frames, now, period, key, breaks=None):
     # Integrate each observation over its actual time range. Missing buckets
     # stay null; coverage prevents a short sample being treated as an entire day.
     width = PERIODS[period]
     start = now - period
     rows = [None] * (period // width)
     peaks = [0, 0]
-    for name, a, b, rx, tx in differences(frames, margin(period)):
+    for name, a, b, rx, tx in differences(frames, margin(period), breaks):
         if key != name or b <= start or a >= now:
             continue
         for j, value in enumerate((rx, tx)):
@@ -174,7 +188,8 @@ def read(request, pk, connection_pk):
         period = int(request.POST.get("period", 300))
     except ValueError:
         return HttpResponseBadRequest()
-    if period not in PERIODS or (key and key not in interface_map(c)) or (period != 300 and not key):
+    items = interface_map(c)
+    if period not in PERIODS or (key and key not in items) or (period != 300 and not key):
         return HttpResponseBadRequest()
     now = int(time())
     online = available(c)
@@ -185,8 +200,10 @@ def read(request, pk, connection_pk):
     qs = c.traffic_frames.filter(stamp__lte=now).order_by("stamp").values_list("stamp", "counters")
     frames = list(qs.filter(stamp__gte=now - 315))
     last, samples = frames[-1] if frames else (None, {})
-    payload = {"now": now, "online": online, "stamp": last,
-               "known": list(samples), "live": recent(frames, now)}
+    earliest = now - period - margin(period)
+    totals, previous, breaks = summaries(c, items, key, now, earliest)
+    payload = {"totals": totals, "previous": previous, "now": now, "online": online, "stamp": last,
+               "known": list(samples), "live": recent(frames, now, breaks)}
     if period != 300:
-        payload["history"] = history(list(qs.filter(stamp__gte=now - period - margin(period))), now, period, key)
+        payload["history"] = history(list(qs.filter(stamp__gte=earliest)), now, period, key, breaks)
     return JsonResponse(payload)

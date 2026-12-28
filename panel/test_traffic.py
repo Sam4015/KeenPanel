@@ -12,7 +12,7 @@ from django.utils import timezone
 from . import traffic
 from .management.commands.check_status import normalize_interfaces
 from .management.commands.collect_traffic import Session, collect
-from .models import Connection, PanelEvent, Router, TrafficFrame, TrafficWatch, User, WireGuardLease, WireGuardPeer
+from .models import Connection, PanelEvent, Router, TrafficFrame, TrafficPeriod, TrafficWatch, User, WireGuardLease, WireGuardPeer
 from .secrets import encrypt_secret
 from .test_wg_https import HOST, Keenetic, tls_router
 from .test_wireguard import CONFIG, KEY
@@ -138,6 +138,86 @@ class TrafficTests(TestCase):
         self.assertEqual(result["rows"][:2], [[25, 12, 1], [76, 39, 3]])
         self.assertEqual(result["peaks"], [202, 102])
         self.assertIsNone(result["rows"][2])
+
+    def period_data(self, key=HOME):
+        data = {"interface": key, "period": 86400} if key else {}
+        return self.client.post(self.path, data, secure=True).json()
+
+    def test_existing_frames_and_first_scheduled_sample_need_no_live_watch(self):
+        ts = int(time()) - 10800
+        TrafficFrame.objects.create(connection=self.c, stamp=ts, expires=ts+86400, counters={HOME:[40, 50]})
+        self.assertEqual(self.period_data("")["totals"][HOME]["total"], 90)
+        traffic.record(self.c, {HOME:[45, 50]}, ts+10800)
+        data = self.period_data()
+        self.assertEqual(data["totals"][HOME]["total"], 95)
+        self.assertEqual(sum(r[0] for r in data["history"]["rows"] if r), 5)
+        self.assertFalse(TrafficWatch.objects.exists())
+
+    def test_reconnect_with_growing_counters_and_longer_uptime_is_per_interface(self):
+        ts = int(time()) - 21600
+        other = "Bridge::Office"
+        self.c.interfaces_data = normalize_interfaces(SOURCE + [dict(SOURCE[0], name="Office", id="Bridge1")])
+        self.c.save()
+        for i, uptime in enumerate([100, 400, 11200]):
+            stamp = ts + i * 10800
+            self.c.interfaces_at = self.c.diagnostics_at = timezone.datetime.fromtimestamp(stamp, tz=timezone.get_current_timezone())
+            self.c.uptime_seconds = 5000+i*10800
+            self.c.interfaces_data[0]["uptime_seconds"] = uptime
+            traffic.record(self.c, {HOME:[100+i*100, 50+i*50], other:[900+i*20, 0]}, stamp)
+        data = self.period_data()
+        self.assertEqual(data["totals"][HOME], dict(rx=100, tx=50, total=150, observed=True,
+                                                     started=ts+10800, updated=ts+21600, reason="link"))
+        self.assertEqual(data["previous"][0]["total"], 150)
+        self.assertEqual(data["totals"][other]["total"], 940)
+        self.assertEqual(sum(row[0] for row in data["history"]["rows"] if row), 100)
+        self.assertEqual(self.period_data(other)["previous"], [])
+        self.assertFalse(TrafficWatch.objects.exists())
+
+    def test_reboot_jitter_and_reused_diagnostics_do_not_repeat_reset(self):
+        now = timezone.now()
+        stamp = int(now.timestamp())
+        for delay, uptime, counts in [(21600, 8000, [100, 100]), (10800, 18795, [200, 200]),
+                                      (5, 800, [300, 300])]:
+            self.c.diagnostics_at = now - timedelta(seconds=delay)
+            self.c.uptime_seconds = uptime
+            traffic.record(self.c, {HOME:counts}, stamp-delay)
+        traffic.record(self.c, {HOME:[304, 310]}, stamp)
+        data = self.period_data()
+        self.assertEqual(data["totals"][HOME]["reason"], "boot")
+        self.assertEqual(data["totals"][HOME]["total"], 14)
+        self.assertEqual([p["total"] for p in data["previous"]], [400])
+        self.assertEqual(data["live"][HOME], [[stamp, 4, 10, 5]])
+
+    def test_offline_without_counters_and_reset_with_zero(self):
+        ts = int(time())
+        item = self.c.interfaces_data[0]
+        traffic.record(self.c, {HOME:[2**64-1, 200]}, ts-20)
+        traffic.record(self.c, {HOME:[0, 3]}, ts-15)
+        item["status_key"] = "offline"
+        traffic.record(self.c, {}, ts-10)
+        self.assertEqual(self.period_data()["totals"][HOME]["updated"], ts-15)
+        item["status_key"] = "online"
+        traffic.record(self.c, {HOME:[100, 80]}, ts-5)
+        traffic.record(self.c, {HOME:[125, 90]}, ts)
+        traffic.record(self.c, {HOME:[0, 0]}, ts)
+        data = self.period_data()
+        self.assertEqual(data["totals"][HOME]["total"], 35)
+        self.assertEqual([p["total"] for p in data["previous"]], [3, 2**64+199])
+        self.assertEqual(data["live"][HOME], [[ts, 25, 10, 5]])
+
+    def test_periods_survive_frame_compaction_and_expire_with_connection(self):
+        ts = int(time())
+        traffic.record(self.c, {HOME:[90, 90]}, ts-31*86400)
+        traffic.record(self.c, {HOME:[5, 10]}, ts-5)
+        traffic.record(self.c, {HOME:[1, 2]}, ts)
+        self.c.traffic_frames.all().delete()
+        call_command("collect_traffic", once=True)
+        self.assertEqual(self.c.traffic_periods.count(), 2)
+        data = self.period_data()
+        self.assertEqual(data["totals"][HOME]["total"], 3)
+        self.assertEqual([p["total"] for p in data["previous"]], [15])
+        self.c.delete()
+        self.assertFalse(TrafficPeriod.objects.exists())
 
     def test_three_retention_tiers(self):
         for ts in [3600, 3605, 3900, 7200]:

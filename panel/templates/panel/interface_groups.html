@@ -8,11 +8,17 @@
         <strong>{{ interface.description|default:interface.name }}</strong>
         <small>{{ interface.type|default:'Другие' }}{% if interface.link_mbps %} · {{ interface.link_mbps }} Мбит/с{% endif %}</small>
       </span>
-      <span class="spark" aria-hidden="true"></span>
-      <span class="traffic-rx"><span>↓ </span><b>—</b><span> Мбит/с</span></span>
-      <span class="traffic-tx"><span>↑ </span><b>—</b><span> Мбит/с</span></span>
+      <span class="traffic-volume traffic-rx"><span>Принято</span><b>—</b></span>
+      <span class="traffic-volume traffic-tx"><span>Отправлено</span><b>—</b></span>
+      <span class="traffic-volume"><span>Всего</span><b>—</b></span>
       <span class="interface-uptime">{% if interface.uptime_display and interface.uptime_display != "Неизвестно" %}{{ interface.uptime_display }}{% else %}—{% endif %}</span>
       <svg aria-hidden="true"><use href="#i-right"/></svg>
+      <span class="traffic-asof"></span>
+      <span class="traffic-live" hidden>
+        <span class="traffic-rx">↓ <b>—</b> Мбит/с</span>
+        <span class="traffic-tx">↑ <b>—</b> Мбит/с</span>
+        <span class="spark" aria-hidden="true"></span>
+      </span>
     </button>
   </div>
   <div id="traffic-{{ c.pk }}-{{ forloop.counter }}" class="traffic-detail" hidden></div>

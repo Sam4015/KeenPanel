@@ -17,6 +17,29 @@
     return period > 86400 ? date + (full ? " " + clock : "") : clock;
   };
 
+  const dateTime = t => stamp(t, 604800, true);
+  function source(totals) {
+    if (!totals) return "Нет замера";
+    const label = totals.observed ? "Учёт с " + dateTime(totals.started) : "С последнего сброса";
+    return label + " · Обновлено " + dateTime(totals.updated);
+  }
+
+  function showPrevious(box, periods) {
+    const section = box.querySelector(".traffic-previous");
+    section.hidden = !periods.length;
+    const reason = {link:"Переподключение", boot:"Перезагрузка", reset:"Сброс счётчиков", device:"Смена интерфейса"};
+    const entries = periods.map(item => {
+      const row = document.createElement("div");
+      const date = document.createElement("span");
+      date.textContent = reason[item.ended_by] + " · Замер " + dateTime(item.updated);
+      const volume = document.createElement("strong");
+      volume.textContent = "↓ " + bytes(item.rx) + " · ↑ " + bytes(item.tx) + " · Всего " + bytes(item.total);
+      row.append(date, volume);
+      return row;
+    });
+    section.querySelector("div").replaceChildren(...entries);
+  }
+
   // Each point represents a real measured interval. Nulls interrupt the lines.
   function liveSeries(data, key) {
     const rows = Array(60).fill(null), start = data.now - 300;
@@ -161,8 +184,8 @@
     function draw() {
       if (!data || !network.open) return;
       const fresh = data.online && data.stamp && data.now-data.stamp <= 15;
-      if (!open) status.textContent = "Выберите интерфейс для просмотра трафика";
-      else if (period > 300) status.textContent = "Сохранённая история · фоновый замер каждые 180 мин";
+      if (!open) status.textContent = "Нажмите на интерфейс, чтобы посмотреть историю";
+      else if (period > 300) status.textContent = "Сохранённая история · замер раз в 3 часа";
       else if (paused) status.textContent = "Пауза · " + stamp(data.now,300,true);
       else if (!data.online) status.textContent = "Нет связи с роутером · доступна сохранённая история";
       else if (!fresh) status.textContent = Date.now()-started < 20000 ?
@@ -172,10 +195,19 @@
       for (const row of rows) {
         if (row.hidden) continue;
         const id = row.dataset.interfaceId, samples = data.live[id] || [], last = samples.at(-1);
+        const totals = data.totals[id];
+        const volumes = totals && [totals.rx, totals.tx, totals.total];
+        row.querySelectorAll(".traffic-volume b").forEach((el,j) => {
+          el.textContent = totals ? bytes(volumes[j]) : "—";
+        });
+        row.querySelector(".traffic-asof").textContent = source(totals);
+        const live = row.querySelector(".traffic-live");
+        live.hidden = !(open && period === 300 && samples.length);
+        if (live.hidden) continue;
         const current = fresh && last && last[0] === data.stamp;
         const spark = row.querySelector(".spark");
         for (const [j,cls] of ["rx","tx"].entries()) {
-          row.querySelector(".traffic-"+cls+" b").textContent = current ? mbps(last[j+1]*8/last[3]/1e6) : "—";
+          live.querySelector(".traffic-"+cls+" b").textContent = current ? mbps(last[j+1]*8/last[3]/1e6) : "—";
         }
         if (samples.length) {
           const canvas = spark.firstElementChild || spark.appendChild(document.createElement("canvas"));
@@ -202,6 +234,7 @@
         if (ctrl.signal.aborted) return;
         data = result;
         if (long) history=result.history;
+        if (open) showPrevious(open, result.previous);
         draw();
       } catch {
         if (ctrl.signal.aborted) return;

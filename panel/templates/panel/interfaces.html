@@ -6,7 +6,7 @@
         {% if c.interface_groups %}
         <div class="diagnostic-interface-tools"><span class="traffic-status" data-traffic-status></span><small class="interface-order-status" data-interface-order-status aria-live="polite">Перетаскивайте строки, чтобы изменить порядок</small></div>
         <div class="interface-type-filter" id="interface-type-filter-{{ c.pk }}" data-interface-type-filter hidden><strong>Показывать группы интерфейсов</strong>{% for group in c.interface_groups %}<label><input type="checkbox" data-interface-visibility-toggle value="{{ group.name }}" {% if group.name not in c.hidden_interface_groups %}checked{% endif %}>{{ group.name }}</label>{% endfor %}</div>
-        <div class="traffic-head" aria-hidden="true"><span>Интерфейс</span><span>За 5 минут</span><span class="traffic-rx">↓ Мбит/с</span><span class="traffic-tx">↑ Мбит/с</span><span>В работе</span></div>
+        <div class="traffic-head" aria-hidden="true"><span>Интерфейс</span><span>Принято</span><span>Отправлено</span><span>Всего</span><span>В работе</span></div>
         {% include "panel/traffic.html" %}
         {% endif %}
         <div class="interface-groups-list">{% include "panel/interface_groups.html" with interfaces=c.interface_items hidden_groups=c.hidden_interface_groups %}</div>

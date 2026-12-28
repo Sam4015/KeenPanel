@@ -2,7 +2,7 @@
   container: interfaces / inline-size;
   font-variant-numeric:tabular-nums;
   --traffic-line:color-mix(in srgb,var(--surface) 44%,var(--line));
-  --traffic-columns:minmax(0,2fr) minmax(0,1.35fr) minmax(78px,.76fr) minmax(78px,.76fr) minmax(112px,1fr) 18px;
+  --traffic-columns:minmax(0,2fr) repeat(3,minmax(88px,1fr)) minmax(112px,1fr) 18px;
 }
 .traffic-status { color:var(--muted); font-size:12px; margin:9px 0 }
 .traffic-head,.traffic-row {
@@ -11,7 +11,6 @@
 }
 .traffic-head { color:var(--muted); font-size:12px; background:var(--bg); padding-left:32px; border-radius:10px 10px 0 0 }
 .traffic-head span:first-child { text-align:left }
-.traffic-head span:nth-child(2) { text-align:center }
 .router-interfaces .diagnostic-interface { margin:0 }
 .router-interfaces .diagnostic-interface-summary { gap:0; align-items:stretch; padding:0 }
 .router-interfaces .diagnostic-interface-summary:has([aria-expanded=true]) { background:var(--tint) }
@@ -27,7 +26,16 @@
 .traffic-rx { color:var(--blue) }
 .traffic-tx { color:var(--green) }
 .traffic-row b { font-weight:600 }
-.traffic-row :is(.traffic-rx,.traffic-tx) span { display:none }
+.traffic-row { row-gap:5px }
+.traffic-volume span { display:none }
+.traffic-asof { grid-column:1/-1; text-align:left; color:var(--muted); font-size:12px; font-weight:400 }
+.traffic-live:not([hidden]) { display:flex; grid-column:1/-1; gap:8px; align-items:center; font-size:12px }
+.traffic-live .spark { flex:1; min-width:0 }
+.traffic-range { font-size:13px; font-weight:600; margin-bottom:8px }
+.traffic-previous { margin-top:12px; padding-top:10px; border-top:1px solid var(--line); font-size:13px }
+.traffic-previous summary { cursor:pointer; color:var(--blue) }
+.traffic-previous>div>div { display:grid; margin-top:10px; color:var(--muted); gap:3px; font-size:12px }
+.traffic-previous strong { color:var(--text); font-weight:500 }
 .spark { height:32px; display:block; position:relative }
 .spark:empty::after { content:"—"; color:var(--muted); display:grid; height:100%; place-items:center }
 .spark canvas,.traffic-plot canvas { display:block; height:100%; width:100% }
@@ -54,19 +62,20 @@
 .traffic-totals b { display:block; font-size:clamp(14px,1.9cqw,17px); margin-top:3px; font-weight:600 }
 .traffic-totals b:not([class]) { color:var(--text) }
 @container interfaces (max-width:680px) {
-  .traffic-head,.traffic-row { grid-template-columns:minmax(0,1.65fr) minmax(0,1fr) 76px 76px 16px; gap:8px }
+  .traffic-head,.traffic-row { grid-template-columns:minmax(0,1.65fr) repeat(3,minmax(82px,1fr)) 16px; gap:8px }
   .traffic-head span:nth-child(5),.traffic-row .interface-uptime { display:none }
   .traffic-totals { grid-template-columns:1fr 1fr }
   .traffic-totals span:nth-child(3) { border:0; padding:0 }
 }
 @container interfaces (max-width:545px) {
   .traffic-head { display:none }
-  .traffic-row { grid-template-columns:1fr 1fr 1.15fr 14px; gap:5px; padding-right:4px; text-align:left }
+  .traffic-row { grid-template-columns:repeat(3,minmax(0,1fr)) 14px; gap:5px; padding-right:4px; text-align:left }
   .traffic-row .diagnostic-interface-name { grid-column:1/4; gap:1px 6px }
   .traffic-row svg { grid-area:1/4 }
-  .traffic-row .spark { grid-area:2/3/3/5; height:26px }
-  .traffic-row :is(.traffic-rx,.traffic-tx) { font-size:13px }
-  .traffic-row :is(.traffic-rx,.traffic-tx) span { display:inline; font-size:11px }
+  .traffic-volume { font-size:13px; overflow-wrap:anywhere }
+  .traffic-volume:nth-child(4) { grid-column:3/5 }
+  .traffic-volume span { display:block; font-size:11px; color:var(--muted); font-weight:400 }
+  .traffic-asof { font-size:11px; text-wrap:pretty }
   .traffic-tools [role=group]:last-child { width:100% }
   .traffic-tools [role=group]:last-child button { padding-inline:1px; flex:1; white-space:nowrap; font-size:12px }
   .traffic-legend [data-scale] { order:4; flex-basis:100%; margin:0 }
@@ -75,8 +84,9 @@
   .router-interfaces .interface-drag-handle { width:26px; padding:0 }
 }
 @container interfaces (max-width:308px) {
-  .traffic-row { grid-template-columns:1fr 1fr .65fr 12px; gap:3px }
-  .traffic-row :is(.traffic-rx,.traffic-tx) span:last-child { display:block }
+  .traffic-volume { font-size:12px }
+  .traffic-volume span { font-size:10px }
+  .traffic-live:not([hidden]) { font-size:11px }
 }
 @media (pointer:coarse) {
   .traffic-tools button,.traffic-legend button { min-height:44px }

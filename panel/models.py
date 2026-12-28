@@ -417,6 +417,24 @@ class TrafficFrame(models.Model):
         constraints = [models.UniqueConstraint(fields=["connection", "stamp"], name="traffic_frame_time")]
 
 
+class TrafficPeriod(models.Model):
+    """Last confirmed counters for one continuous interface session."""
+    connection = models.ForeignKey(Connection, on_delete=models.CASCADE, related_name="traffic_periods")
+    interface = models.CharField(max_length=182)
+    started = models.BigIntegerField()
+    updated = models.BigIntegerField(db_index=True)
+    closed = models.BooleanField(default=False)
+    # Includes unsigned 64-bit counters, which can exceed SQLite's integer range.
+    state = models.JSONField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["connection", "interface"], condition=models.Q(closed=False),
+                                    name="traffic_period_current"),
+        ]
+        indexes = [models.Index(fields=["connection", "interface", "-started"], name="traffic_period_history")]
+
+
 class PanelLink(models.Model):
     class Kind(models.TextChoices):
         ROUTER = "router", "Панель роутера"

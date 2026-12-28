@@ -1,4 +1,5 @@
 <template data-traffic-template>
+  <div class="traffic-range">Трафик за выбранный период</div>
   <div class="traffic-tools">
     <div role="group" aria-label="Период">
       <button type="button" data-period="300" aria-pressed="false" title="Живой график с опросом каждые 5 секунд">5 мин</button>
@@ -20,4 +21,8 @@
     <span>Принято<b class="traffic-rx">—</b></span><span>Отправлено<b class="traffic-tx">—</b></span>
     <span>Пик приёма<b>—</b></span><span>Пик отдачи<b>—</b></span>
   </div>
+  <details class="traffic-previous" hidden>
+    <summary>Предыдущие периоды за 30 дней</summary>
+    <div></div>
+  </details>
 </template>

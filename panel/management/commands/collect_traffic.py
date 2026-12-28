@@ -8,7 +8,8 @@ from urllib.error import HTTPError
 from django.core.management.base import BaseCommand
 from django.db import connections
 
-from panel.models import Connection, TrafficFrame, TrafficWatch
+from panel.models import Connection, TrafficFrame, TrafficPeriod, TrafficWatch
+from panel.traffic_periods import RETENTION
 from panel.traffic import IDLE, LIVE, available, identity, record, sample
 from .check_status import connection_opener
 
@@ -97,6 +98,7 @@ class Command(BaseCommand):
                 watching = set(TrafficWatch.objects.filter(until__gt=now).values_list("pk", flat=True))
                 if clock >= next_sweep:
                     TrafficFrame.objects.filter(expires__lte=now).delete()
+                    TrafficPeriod.objects.filter(updated__lt=now - RETENTION).delete()
                     TrafficWatch.objects.filter(until__lte=now).delete()
                     for pk in sessions.keys() - watching:
                         sessions.pop(pk)
