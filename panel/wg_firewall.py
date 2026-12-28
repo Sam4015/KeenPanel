@@ -142,10 +142,15 @@ def sync_firewalls(peer_id=None, *, due_before=None, queue_only=False, checked_s
                         # An in-flight setup must never reactivate a pending deletion.
                         WireGuardPeer.objects.filter(pk=pk).update(firewall_enabled=False)
                         peer.firewall_enabled = False
+                    # Give the first RCI cleanup a chance, then let the scheduled
+                    # worker finish a confirmed deletion if the tunnel is down.
+                    if (queue_only and peer.deleting and peer.firewall_checked_at
+                            and peer.tunnel[0] != "online" and peer.permits.exists()):
+                        synchronize(peer.router, "delete-client", offline_key=peer.public)
+                        continue
                     message = reconcile(peer, opener=opener) if opener is not None else reconcile(peer)
                     if peer.deleting:
-                        # Keep the RCI route until every owned binding and ACL
-                        # has been read back as absent. Commit hub and DB together.
+                        # With a reachable router, remove its profile only after ACL verification.
                         cleanup_profile(peer)
                         synchronize(peer.router, "delete-client")
                         continue

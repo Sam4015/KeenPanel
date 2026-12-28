@@ -855,8 +855,6 @@ def settings_view(request):
     if settings.WG_ENDPOINT:
         try:
             context["wg_capacity"] = wireguard.capacity()
-            context["cleanup_tasks"] = WireGuardPeer.objects.filter(
-                router__owner=request.user, deleting=True).select_related("router")
         except wireguard.HubError as exc:
             context["wg_capacity_error"] = str(exc)
     return render(request, "panel/settings.html", context)

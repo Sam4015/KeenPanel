@@ -261,6 +261,91 @@ class ProfileRemovalTests(TestCase):
         self.failure = ""
         self.complete(Result.CONFIRMED)
 
+    def test_compact_app_shortcuts_keep_targets_without_arrows(self):
+        for name, port, mode in (("AWG Manager", 2222, "manual"), ("Keenetic", 443, "router")):
+            self.peer.apps.create(name=name, port=port, scheme="https", login_mode=mode)
+        page = self.client.get("/clients/", secure=True).content.decode()
+        links = page.split('class="quick-links">', 1)[1].split('class="row-actions"', 1)[0]
+        self.assertIn("AWG Manager · 2222", links)
+        self.assertIn("Keenetic · 443", links)
+        self.assertEqual(links.count('target="_blank"'), 2)
+        self.assertNotIn("<svg", links)
+
+    def test_scheduled_offline_removal_releases_only_confirmed_peer(self):
+        self.permit()
+        self.failure = "offline"
+        self.submit()
+        other = Router.objects.create(owner=self.owner, name=self.router.name)
+        WireGuardLease.objects.create(router=other, ip="10.77.0.4")
+        survivor = WireGuardPeer.objects.create(router=other, public=SERVER, registered=True)
+        sync_firewalls(queue_only=True)
+        self.assertTrue(self.peer.permits.exists())
+        settings_page = self.client.get("/settings/", secure=True)
+        self.assertNotContains(settings_page, "Проверить отзыв доступа")
+        self.assertNotContains(settings_page, self.router.name)
+        self.assertContains(settings_page, "За клиентами")
+        self.assertEqual(self.client.get("/notifications/", secure=True).json()["items"][0]["url"], self.path)
+        with patch("panel.wg_firewall.reconcile") as rci:
+            sync_firewalls(queue_only=True)
+            rci.assert_not_called()
+        self.assertEqual(self.hub_calls[-1], [survivor.public])
+        self.assertFalse(Router.objects.filter(pk=self.router.pk).exists())
+        self.assertTrue(WireGuardPeer.objects.filter(pk=survivor.pk, router=other).exists())
+        self.assertFalse(Connection.objects.filter(pk=self.rci.pk).exists())
+        self.assertFalse(ManagedPermit.objects.exists())
+        self.assertTrue(WireGuardLease.objects.filter(ip=VPN, router=None, released_at__isnull=False).exists())
+        self.assertFalse(self.calls)
+        item, = self.client.get("/notifications/", secure=True).json()["items"]
+        self.assertEqual(item["level"], "warning")
+        self.assertIn("Ключ на сервере отозван", item["text"])
+        self.assertIn("TCP 2222", item["text"])
+        self.assertEqual(item["url"], "")
+        self.assertEqual(RemovalNotice.objects.get().result, Result.UNAVAILABLE)
+
+    def test_offline_removal_retains_ownership_on_hub_error(self):
+        self.permit()
+        self.failure = "offline"
+        self.submit()
+        sync_firewalls()
+        self.fail_hub = True
+        sync_firewalls(queue_only=True)
+        self.assertTrue(self.peer.permits.exists())
+        self.assertTrue(WireGuardLease.objects.filter(router=self.router).exists())
+        self.assertFalse(RemovalNotice.objects.exists())
+        self.assertEqual(self.hub_calls[-2:], [[], [KEY]])
+        self.fail_hub = False
+        sync_firewalls(queue_only=True)
+        self.assertFalse(WireGuardPeer.objects.exists())
+
+    def test_new_handshake_or_unverified_hub_blocks_offline_path(self):
+        self.permit()
+        self.failure = "offline"
+        self.submit()
+        sync_firewalls()
+        for stamp in (int(timezone.now().timestamp()), None, -1):
+            with patch("panel.wireguard.reconcile", return_value={"stats": {KEY: [stamp, 0, 0]}}):
+                sync_firewalls(queue_only=True)
+            self.assertTrue(self.peer.permits.exists())
+            self.assertFalse(RemovalNotice.objects.exists())
+        self.assertFalse(self.calls)
+        self.failure = ""
+        self.complete(Result.CONFIRMED)
+
+    def test_offline_fallback_requires_confirmed_intent_and_same_key(self):
+        from .wireguard import synchronize
+        self.permit()
+        with self.assertRaises(HubError):
+            synchronize(self.router, "delete-client", offline_key=KEY)
+        self.submit()
+        with self.assertRaises(HubError):
+            synchronize(self.router, "delete-client", offline_key=KEY)
+        self.failure = "offline"
+        sync_firewalls()
+        with self.assertRaises(HubError):
+            synchronize(self.router, "delete-client", offline_key=SERVER)
+        self.assertTrue(self.peer.permits.exists())
+        self.assertFalse(self.hub_calls)
+
     def test_clearing_does_not_repeat_or_interrupt_pending_removal(self):
         self.permit()
         self.failure = "offline"

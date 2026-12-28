@@ -68,10 +68,15 @@ def progress(peer, reason=""):
     record(peer.router.owner_id, "warning" if reason else "info", text, pending=peer, state=state)
 
 
-def completed(router, result):
+def completed(router, result, *, remaining_ports=()):
     warning = bool(result and result != RemovalResult.CONFIRMED)
     text = f"Клиент «{router.name}» удалён. Ключ на сервере отозван."
-    if result:
+    if remaining_ports:
+        ports = ", ".join(map(str, remaining_ports))
+        text += (f" Нет связи по туннелю. Проверьте на роутере старый профиль AmneziaWG "
+                 f"и правила панели для портов TCP {ports}.")
+        warning = True
+    elif result:
         text += " " + RemovalResult(result).label
     record(router.owner_id, "warning" if warning else "success", text)
 

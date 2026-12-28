@@ -228,7 +228,26 @@ def allocate(router):
     raise HubError(f"Нет свободных мест AmneziaWG. Всего мест — {info['total']}. {hint}")
 
 
-def change(router, operation):
+def _offline_revocation(peer, expected_key):
+    """Called under the hub lock in the deletion transaction after a failed cleanup."""
+    if (peer.public != expected_key or peer.firewall_checked_at is None or peer.apps.exists()
+            or peer.profile_cleanup not in ("", RemovalResult.REQUESTED)):
+        raise HubError("Состояние клиента изменилось. Нужна повторная проверка.")
+    ports = sorted(set(peer.permits.values_list("port", flat=True)))
+    if not ports:
+        raise HubError("Повторяем обычное удаление клиента.")
+    # Do not rely on the cached tunnel badge. Read the actual handshake before
+    # dropping local ownership records. Never write to an unverified router.
+    if peer.enabled:
+        stamp = reconcile(inventory())["stats"][peer.public][0]
+        if type(stamp) is not int or stamp < 0 or timezone.now().timestamp() - stamp <= 180:
+            raise HubError("Туннель снова активен. Повторим отзыв правил на роутере.")
+    peer.permits.all().delete()
+    peer.profile_cleanup = RemovalResult.UNAVAILABLE
+    return ports
+
+
+def change(router, operation, *, offline_key=None):
     peer = WireGuardPeer.objects.filter(router=router).first()
     if operation == "create" and not peer:
         allocate(router)
@@ -237,7 +256,10 @@ def change(router, operation):
         peer.save()
         return peer
     if operation == "delete-client":
-        if not peer or not peer.deleting or peer.firewall_enabled or peer.permits.exists():
+        if not peer or not peer.deleting or peer.firewall_enabled:
+            raise HubError("Удаление клиента не подтверждено.")
+        remaining_ports = _offline_revocation(peer, offline_key) if offline_key is not None else ()
+        if peer.permits.exists():
             raise HubError("Удаление отложено до завершения отзыва правил.")
         if peer.profile_cleanup == RemovalResult.REQUESTED:
             raise HubError("Ожидаем проверки профиля на роутере.")
@@ -246,7 +268,7 @@ def change(router, operation):
         from .wg_rejoin import retire
         from .notifications import completed
         retire(peer)
-        completed(router, peer.profile_cleanup)
+        completed(router, peer.profile_cleanup, remaining_ports=remaining_ports)
         peer.delete()
         release_client(router)
         return
@@ -288,7 +310,7 @@ def record(peers, result):
     WireGuardPeer.objects.bulk_update(peers, ["checked_at", "registered", "handshake", "rx", "tx"])
 
 
-def synchronize(router=None, operation=None, *, setup=None):
+def synchronize(router=None, operation=None, *, setup=None, offline_key=None):
     endpoint()
     # Serialize readers of the desired state with modifications and compensation
     # across Gunicorn workers and the timer, including the SQLite commit itself.
@@ -303,7 +325,7 @@ def synchronize(router=None, operation=None, *, setup=None):
                         # Keep a failed allocation from leaving an empty client.
                         router.save(force_insert=True)
                     if operation:
-                        created = change(router, operation)
+                        created = change(router, operation, offline_key=offline_key)
                         if operation == "create" and setup:
                             setup(created)
                     peers = inventory()

@@ -30,9 +30,9 @@
       {% if item.router_app %}{% include "panel/wg_login.html" with app=item.router_app compact=True %}{% endif %}
       {% for app in item.apps %}{% include "panel/wg_login.html" with compact=True %}{% endfor %}
       {% for link in item.panels %}
-        <a class="client-panel-link" target="_blank" rel="noopener noreferrer" href="https://{{ link.domain }}/">{{ link.name|default:link.domain }} <svg><use href="#i-open"/></svg></a>
+        <a class="client-panel-link" target="_blank" rel="noopener noreferrer" href="https://{{ link.domain }}/">{{ link.name|default:link.domain }}</a>
       {% endfor %}
-      {% if not item.router_links %}{% for route in item.routes %}{% if route.url %}<a class="client-panel-link" target="_blank" rel="noopener noreferrer" href="{{ route.url }}">Keenetic · {{ route.label }} <svg><use href="#i-open"/></svg></a>{% endif %}{% endfor %}{% endif %}
+      {% if not item.router_links %}{% for route in item.routes %}{% if route.url %}<a class="client-panel-link" target="_blank" rel="noopener noreferrer" href="{{ route.url }}">Keenetic · {{ route.label }}</a>{% endif %}{% endfor %}{% endif %}
     </div>
     <div role="cell" class="row-actions">
       <a class="secondary" aria-label="Диагностика и управление · {{ router.name }}" href="{% url 'router' router.pk %}">Карточка <svg><use href="#i-right"/></svg></a>

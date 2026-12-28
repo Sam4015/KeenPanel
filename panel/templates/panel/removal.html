@@ -5,7 +5,7 @@
   <a class="back-link" href="{% url 'clients' %}">← Клиенты</a>
   <section class="card" data-deleting="{{ router.pk }}"{% if peer.firewall_checked_at %} data-paused{% endif %}>
     <h1>Удаляем клиента «{{ router.name }}»</h1>
-    <p>Доступ к приложениям закрыт. После отзыва правил панель {% if peer.profile_cleanup == "requested" %}проверит профиль на Keenetic и {% endif %}удалит ключ AmneziaWG с сервера и оставшиеся данные клиента.</p>
+    <p>Доступ к приложениям закрыт. Панель проверяет свои правила на роутере. Если связи по туннелю по-прежнему нет, панель отзовёт ключ AmneziaWG и удалит клиента на сервере. Результат появится в уведомлениях.</p>
     <p role="status">{{ peer.firewall_message }}</p>
     <small>Панель повторит попытку автоматически. При конфликте правил интервал составляет 180 минут. Можно закрыть страницу.</small>
     {% if peer.permits.exists %}
