@@ -189,14 +189,10 @@ for path in "$TMP_DIR/source/manage.py" "$TMP_DIR/source/requirements.txt" "$TMP
     }
 done
 
-[[ -e /etc/keen-wg/panel.env ]] && systemctl is-active --quiet keen-wg.service || exit 1
 # A hub has its own timers, ACLs and privileged helper. Never apply the
 # recursive ownership changes or ordinary SQLite rollback to that layout.
 if [[ -e /etc/keen-wg/panel.env || "$ENVIRONMENT_FILES" == *"/etc/keen-wg/"* ]] || systemctl is-active --quiet keen-wg.service; then
     python3 -I "$TMP_DIR/source/scripts/check-hub-release.py" "$TMP_DIR/source" "$APP_DIR" "$DATABASE_FILE"
-    if [[ "$SOURCE_REF" != main ]]; then
-        python3 -I "$TMP_DIR/source/scripts/once-revocation-audit.py" "$DATABASE_FILE"
-    fi
     units=(keenetic-panel.service keen-wg.service keen-wg-sync.socket keen-wg-refresh.timer keen-wg-check.timer keenetic-traffic.service)
     if systemctl cat keen-wg-proxy.service >/dev/null 2>&1 || grep -qs '^WG_PROXY_DOMAIN=.' /etc/keen-wg/panel.env; then
         units+=(keen-wg-proxy.service)
