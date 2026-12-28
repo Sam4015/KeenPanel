@@ -335,7 +335,9 @@ class PanelFlowTests(TestCase):
         self.assertContains(detail, "Это действие нельзя отменить")
         self.assertContains(detail, "Изменить название")
         self.assertNotContains(detail, "＋ Добавить подключение")
-        self.assertGreater(detail.content.find(b"router-delete-footer"), detail.content.find(b"router-panels"))
+        menu = detail.content.split(b'id="client-rename-dialog"', 1)[1].split(b"</dialog>", 1)[0]
+        self.assertIn(b'data-modal="client-delete"', menu)
+        self.assertNotContains(detail, "router-delete-footer")
 
         response = self.client.post(f"/routers/{router.pk}/delete/", secure=True)
         self.assertRedirects(response, "/clients/", fetch_redirect_response=False)

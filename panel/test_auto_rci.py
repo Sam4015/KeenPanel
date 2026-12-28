@@ -257,7 +257,7 @@ class AutoRCITests(TestCase):
     def test_auto_http_vpn_rechecks_before_saving_existing_client(self):
         self.create()
         self.online()
-        page = self.client.get(self.access, secure=True)
+        page = self.client.get(self.access + "?edit=address", secure=True)
         data = dict(access="local", binding=page.context["local_binding"], wg_http="on")
         with tls_router(plain=True) as server:
             server.unreachable = {(self.peer.ip, 443)}
@@ -347,7 +347,7 @@ class AutoRCITests(TestCase):
             self.assertNotContains(card, "Разрешить HTTP внутри AmneziaWG")
             self.assertContains(card, "Другие настройки доступа")
             self.assertLessEqual(len(c.diagnostic_message), Connection._meta.get_field("diagnostic_message").max_length)
-            page = self.client.get(self.access, secure=True)
+            page = self.client.get(self.access + "?edit=address", secure=True)
             data = dict(access="local", binding=page.context["local_binding"], wg_lan="192.168.1.1", wg_http="on")
             page = self.client.post(self.access, data, secure=True)
             self.assertContains(page, "403/0x1210")
@@ -451,7 +451,7 @@ class AutoRCITests(TestCase):
         c.refresh_from_db()
         self.assertIn("0x1210", c.diagnostic_message)
         self.assertEqual((c.password, c.wg_tls_pin), (original, "pending"))
-        self.assertNotContains(self.client.get(self.access + "?edit=overview", secure=True), "HTTP 401")
+        self.assertNotContains(self.client.get(self.access + "?edit=overview", secure=True, follow=True), "HTTP 401")
         with router_pair() as (http, tls):
             response = self.client.post(self.access, dict(access="domain", hostname=NAME), secure=True)
             self.assertEqual(response.status_code, 302)
@@ -800,7 +800,7 @@ class AutoRCITests(TestCase):
     def test_local_certificate_link_only_for_configured_lan_after_sni(self):
         self.create()
         with override_settings(WG_LAN_SLOTS=1, WG_LAN_IP="192.168.10.1"):
-            self.assertNotContains(self.client.get(self.access, secure=True), "/rci/show/acme")
+            self.assertNotContains(self.client.get(self.access, secure=True, follow=True), "/rci/show/acme")
             Connection.objects.update(diagnostic_message=SNI_REQUIRED)
             page = self.client.get(self.access, secure=True)
             self.assertContains(page, 'href="http://192.168.10.1/rci/show/acme"')
@@ -865,7 +865,7 @@ class AutoRCITests(TestCase):
         self.create()
         self.online()
         before = self.peer.rci.password
-        page = self.client.get(self.access, secure=True)
+        page = self.client.get(self.access + "?edit=address", secure=True)
         data = dict(access="local", binding=page.context["local_binding"], wg_address="http-192.168.1.1")
         with patch("panel.wg_transport.device_socket") as dial:
             self.client.post(self.access, data, secure=True)
@@ -1079,7 +1079,7 @@ class AutoRCITests(TestCase):
         self.create()
         self.online()
         self.owner.panels.create(router=self.owner.routers.create(name="Second"), kind="router", domain=HOST)
-        self.assertNotContains(self.client.get(self.access, secure=True), HOST)
+        self.assertNotContains(self.client.get(self.access + "?edit=name", secure=True), HOST)
         Connection.objects.filter(pk=self.peer.rci.pk).update(wg_tls_pin="a"*64)
         with tls_router() as server:
             self.client.post(self.access, {"access": "domain", "hostname": HOST}, secure=True)

@@ -108,6 +108,64 @@ class ShortcutTests(TransactionTestCase):
             self.assertEqual(self.open(app).status_code, 200)
             app.delete()
 
+    def test_toggle_only_current_target_without_extra_logins_or_firewall_changes(self):
+        self.rci.status = "online"
+        self.rci.save()
+        card = f"/routers/{self.router.pk}/"
+        url = self.base + "toggle-login/"
+
+        def state():
+            return self.client.get(card, secure=True).context["login_toggle"]
+
+        with patch("panel.wg_transport.device_socket") as dial, patch("panel.wg_views.apps_changed") as rules:
+            initial = state()
+            self.assertFalse(initial["enabled"])
+            toggle = {"toggle": initial["token"]}
+            self.client.post(url, toggle, secure=True)
+            self.assertTrue(state()["enabled"])
+            self.client.post(url, toggle, secure=True)
+            self.assertTrue(state()["enabled"])
+            self.assertFalse(self.peer.apps.exists())
+            rules.assert_not_called()
+            before_open = state()["token"]
+            self.client.post(self.base + "open-router/", secure=True, HTTP_HOST=CONFIG["WG_PANEL_HOST"])
+            self.assertTrue(ProxyGrant.objects.exists())
+            rules.reset_mock()
+            self.client.post(url, {"toggle": before_open}, secure=True)
+            self.assertFalse(state()["enabled"])
+            self.assertFalse(ProxyGrant.objects.exists())
+            self.assertEqual(self.peer.apps.get().login_mode, "router")
+            stale = state()["token"]
+            self.rci.username = "other"
+            self.rci.save()
+            self.client.post(url, {"toggle": stale}, secure=True)
+            self.assertFalse(state()["enabled"])
+            dial.assert_not_called()
+            rules.assert_not_called()
+
+    def test_password_change_keeps_opt_in_only_for_same_verified_login(self):
+        app = self.add_shortcut(auto="on")
+        self.open(app)
+        self.assertTrue(ProxyGrant.objects.exists())
+        update = dict(access="password", wg_username="admin", wg_password="updated")
+        with tls_router(require_sni=True) as server:
+            server.expected_login = {"invalid": True}
+            failed = self.client.post(self.base + "access/", update, secure=True)
+            self.assertContains(failed, "Старые настройки сохранены")
+            self.assertTrue(ProxyGrant.objects.exists())
+            server.expected_login = None
+            self.assertEqual(self.client.post(self.base + "access/", update, secure=True).status_code, 302)
+            app.refresh_from_db()
+            self.assertEqual(app.login_mode, "router_auto")
+            self.assertFalse(ProxyGrant.objects.exists())
+            update["wg_username"] = "operator"
+            self.assertEqual(self.client.post(self.base + "access/", update, secure=True).status_code, 302)
+            app.refresh_from_db()
+            self.assertEqual(app.login_mode, "router")
+            self.assertEqual(self.client.post(self.base + "access/", update, secure=True).status_code, 302)
+            app.refresh_from_db()
+            self.assertEqual(app.login_mode, "router")
+
     def test_reconfigure_revokes_sessions_and_auto_login(self):
         app = self.add_shortcut(auto="on", scheme="http", port=6666, lan_ip="127.0.0.1")
         self.assertEqual((app.port, app.lan_ip, app.scheme, app.login_mode, app.encrypted_credentials),
@@ -150,8 +208,8 @@ class ShortcutTests(TransactionTestCase):
         self.peer.save()
         app = self.add_shortcut(auto="on")
         self.open(app)
-        page = self.client.get(self.base + "access/", secure=True)
-        self.assertContains(page, 'href="?edit=address"')
+        page = self.client.get(f"/routers/{self.router.pk}/", secure=True)
+        self.assertContains(page, f'href="{self.base}access/?edit=address"')
         page = self.client.get(self.base + "access/?edit=address", secure=True)
         self.assertContains(page, 'name="binding"')
         data = {"binding": page.context["local_binding"], "access": "local", "wg_address": "tls-192.168.1.1"}

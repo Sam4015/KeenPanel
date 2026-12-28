@@ -20,9 +20,14 @@
       {% if connections|length <= 1 and not wg_connection.wg_setup_started and live.step != "password" and live.step != "token" %}
         {% include "panel/check.html" with origin="router" %}
       {% endif %}
-      <a class="secondary button-link" href="{% url 'wg_access' router.pk %}">{% if wg_connection.status == "offline" and wg_connection.endpoint|slice:":7" == "http://" %}Перейти на HTTPS{% else %}Доступ к роутеру{% endif %}</a>
+      {% if editors.check_https and wg_connection.status == "online" %}
+        <form method="post" action="{% url 'connection_check' router.pk wg_connection.pk %}">{% csrf_token %}
+          <button type="submit" class="secondary" name="check_https" value="1">Проверить HTTPS вручную</button>
+        </form>
+      {% endif %}
       {% if wg_connection %}{% include "panel/connection_delete.html" with connection=wg_connection %}{% endif %}
     </div>
+    {% if editors.check_https and wg_connection.wg_https_paused %}<small>Автопроверка HTTPS остановлена после {{ wg_connection.HTTPS_MISS_LIMIT }} попыток. HTTP продолжает работать внутри туннеля.</small>{% endif %}
     <details class="action-fold" id="wg-management"><summary>Управление туннелем</summary>
     <div class="wg-actions">
       {% if wg_connection or connections %}<form method="post" action="{% url 'wg_action' router.pk 'refresh' %}">{% csrf_token %}<button class="secondary">Проверить туннель</button></form>{% endif %}

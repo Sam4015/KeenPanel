@@ -10,7 +10,7 @@
 <div class="client-page" data-router-card {% if peer %}data-access-revision="{{ live.revision }}" {% endif %}{% if wg_connection %}data-await-access="{{ wg_connection.pk }}" data-access-state="{{ wg_connection.status }}" data-tunnel-state="{{ live.tunnel }}" {% endif %}data-app-status-url="{% url 'wg_app_statuses' router.pk %}">
   <div class="between back-row">
     <a class="back-link" href="{% url 'clients' %}"><svg><use href="#i-back"/></svg>Клиенты</a>
-    <button class="square" type="button" data-open-router-rename-dialog aria-label="Изменить название клиента"><svg><use href="#i-edit"/></svg></button>
+    <button class="square" type="button" data-open-router-rename-dialog aria-label="Изменить название и настройки клиента" aria-haspopup="dialog"{% if request.GET.edit == "client" %} data-auto-edit{% endif %}><svg><use href="#i-edit"/></svg></button>
   </div>
   <div class="client-layout">
     <section class="card hero">
@@ -25,7 +25,7 @@
         <div><small>Без перезагрузки</small><strong>{{ uptime.uptime_display|default:"—" }}</strong>{% if uptime and uptime.status != "online" %}<small>{{ uptime.diagnostics_at|date:"d.m H:i" }}</small>{% endif %}</div>
       </div>
       {% endif %}
-      {% if updates %}<a class="update" href="#channels" data-open-updates>Доступно обновление KeeneticOS · Подключения ↓</a>{% endif %}
+      {% if updates %}<a class="update" href="#channels" data-open-updates>Доступно обновление KeeneticOS ↓</a>{% endif %}
       {% if show_import %}
         <div class="get-started">
           <div data-before-join><strong>Подключите роутер к AmneziaWG 2.0</strong>
@@ -52,12 +52,10 @@
         <label class="route-picker"><select aria-label="Как открыть Keenetic" data-route-select autocomplete="off">
           {% for route in routes %}<option value="{{ forloop.counter0 }}">{{ route.label }}</option>{% endfor %}
         </select><svg><use href="#i-down"/></svg></label>
-        {% else %}<span class="route-label">{{ routes.0.label }}</span>{% endif %}
+        {% elif not routes.0.app %}<span class="route-label">{{ routes.0.label }}</span>{% endif %}
       </div>
-        {% if wg_connection.wg_setup_started and peer.handshake %}
-          {% include "panel/wg_progress.html" %}
-        {% endif %}
-      {% elif not show_import %}
+      {% endif %}
+      {% if show_access_help %}
         {% if live.step == "checking" or live.step == "retry" %}
           {% include "panel/wg_progress.html" %}
         {% elif live.step == "disconnected" %}
@@ -72,12 +70,16 @@
           </div>
           {% if live.step == "token" %}
             <a class="primary wide" href="{% url 'wg_rci' router.pk %}">Проверить токен</a>
+          {% elif editors.upgrade and live.step != "password" and live.step != "rights" %}
+            <form method="post" action="{% url 'wg_access' router.pk %}">{% csrf_token %}
+              <button type="submit" class="primary wide" name="access" value="reuse">Перейти на HTTPS</button>
+            </form>
           {% elif live.step == "rights" or live.step == "denied" %}
             <details class="wg-guide"><summary>Что проверить на роутере</summary>
               Проверьте права пользователя на управление и доступ с адреса хаба на интерфейсе AmneziaWG. Не открывайте HTTP всему интернету.
             </details>
           {% else %}
-            <a class="primary wide" href="{% url 'wg_access' router.pk %}">{% if live.step == "password" %}Проверить логин и пароль{% elif live.step == "certificate" %}Проверить сертификат{% elif wg_connection.endpoint|slice:":7" == "http://" %}Перейти на HTTPS{% else %}Проверить настройки доступа{% endif %}</a>
+            <a class="primary wide" href="{% url 'wg_access' router.pk %}">{% if live.step == "password" %}Проверить логин и пароль{% elif live.step == "certificate" %}Проверить сертификат{% else %}Проверить настройки доступа{% endif %}</a>
           {% endif %}
         {% elif peer and wg_connection.status == "online" and not proxy_ready %}
           <div class="wg-guide">Управление работает. Для открытия веб-интерфейса настройте HTTPS-прокси на сервере панели.</div>
@@ -92,9 +94,14 @@
         {% endif %}
       {% endif %}
       {% if wg_connection.status == "online" %}
-        <small class="centered">Управление · {% if wg_connection.endpoint|slice:":5" == "https" %}HTTPS{% else %}HTTP{% endif %} через AmneziaWG · IP туннеля {{ peer.ip }}{% if routes.0.app.login_mode == "router_auto" %} · Автовход включён{% elif routes.0.app %} · Вход вручную{% endif %}</small>
-      {% elif guide and routes and not wg_connection.wg_setup_started %}
-        {% include "panel/wg_guide.html" with on_card=True %}
+        <small class="centered">{% if wg_connection.endpoint|slice:":5" == "https" %}HTTPS{% else %}HTTP{% endif %} через AmneziaWG{% if routes.0.app.login_mode == "router_auto" %} · Автовход включён{% elif routes.0.app %} · Вход вручную{% endif %}</small>
+      {% endif %}
+      {% if peer %}
+        <div class="client-addresses">
+          {% include "panel/ip_copy.html" with label="VPN IP" ip=peer.ip %}
+          {% if live.lan %}{% include "panel/ip_copy.html" with label="LAN IP" ip=live.lan %}{% endif %}
+        </div>
+        <small class="copy-notice" role="status"></small>
       {% endif %}
       {% if pairing and not wg_connection.wg_retry_at %}
         {% if setup_wg %}
@@ -110,20 +117,17 @@
           <a class="secondary wide" href="?setup=wg" data-wg-assist hidden>Подключить с помощником браузера</a>
         {% endif %}
       {% endif %}
-      {% if wg_connection.status == "online" and peer.firewall_enabled %}
-        <small class="wg-rule-result" data-live="rules">{{ live.fields.rules }}</small>
-      {% endif %}
       <div class="between check-row">
         {% if connections|length > 1 or not peer %}
           {% include "panel/check.html" with origin="router" %}
         {% endif %}
         <small data-live="checked">{% if peer %}{{ live.fields.checked }}{% elif checked %}Проверено {{ checked.checked_at|date:"d.m H:i" }}{% endif %}</small>
       </div>
-      <small class="warning" data-live-partial{% if not partial or guide or wg_connection.wg_retry_at %} hidden{% endif %}>Часть подключений недоступна</small>
+      {% if not single_tunnel %}<small class="warning" data-live-partial{% if not partial or guide or wg_connection.wg_retry_at %} hidden{% endif %}>Часть подключений недоступна</small>{% endif %}
     </section>
     {% include "panel/app_launcher.html" %}
-    <section class="card channels" id="channels" aria-label="Диагностика подключений">
-      <div class="section-title"><h2>Подключения</h2><button class="text-btn" data-modal="add-channel"><svg><use href="#i-plus"/></svg>Добавить</button></div>
+    <section class="card channels{% if single_tunnel %} single-tunnel{% endif %}" id="channels" aria-label="Диагностика подключений">
+      {% if not single_tunnel %}<div class="section-title"><h2>Подключения</h2><button class="text-btn" data-modal="add-channel"><svg><use href="#i-plus"/></svg>Добавить</button></div>{% endif %}
       <dialog id="add-channel" aria-label="Добавить подключение">
         <div class="between"><h2>Добавить подключение</h2><button class="square" aria-label="Закрыть" data-dismiss>×</button></div>
         <p>{{ client_title }}</p>
@@ -142,10 +146,16 @@
         {% if peer %}
         <details class="channel"{% if wg_connection.firmware_update_available %} data-update{% endif %}{% if not wg_connection %} open{% endif %}>
           <summary><span class="symbol"><svg><use href="#i-lock"/></svg></span>
-            <span class="grow"><strong>AmneziaWG</strong><small>RCI · <span data-live="rci">{{ live.fields.rci }}</span></small></span>
-            <span class="state {{ live.tunnel }}" data-live-tunnel aria-live="polite"><i></i><span>{{ live.tunnel_label }}</span></span>
+            <span class="grow"><strong>{% if single_tunnel %}Диагностика подключения{% else %}AmneziaWG{% endif %}</strong>
+              {% if not single_tunnel %}<small>RCI · <span data-live="rci">{{ live.fields.rci }}</span></small>{% endif %}
+            </span>
+            {% if not single_tunnel %}{% include "panel/tunnel_state.html" %}{% endif %}
             <svg><use href="#i-right"/></svg>
           </summary>
+          {% if single_tunnel %}
+            <div class="between"><strong>AmneziaWG</strong>{% include "panel/tunnel_state.html" %}</div>
+            <small>Автопроверка RCI через AmneziaWG каждые 180 минут</small>
+          {% endif %}
           {% if rci_sources %}{% include "panel/wg_setup.html" %}{% endif %}
           {% include "panel/wireguard.html" %}
           {% if wg_connection %}
@@ -158,8 +168,7 @@
               <div><strong>{{ router_app.name }}</strong>{% include "panel/wg_status.html" with app=router_app compact_time=True %}</div>
               {% include "panel/app_options.html" with app=router_app %}
             </div>
-          {% elif quick_router %}<a href="{% url 'wg_app_add' router.pk %}?preset=keenetic">{% if routes.0.app.login_mode == "router_auto" %}Настройки автовхода{% else %}Настроить автовход в Keenetic{% endif %}</a>
-          {% elif wg_connection and routes %}<a href="{% url 'wg_app_add' router.pk %}?preset=keenetic">Добавить вход в Keenetic через AmneziaWG</a>{% endif %}
+          {% elif wg_connection and routes and not quick_router %}<a href="{% url 'wg_app_add' router.pk %}?preset=keenetic">Добавить вход в Keenetic через AmneziaWG</a>{% endif %}
         </details>
         {% elif setup_wg and wg_available %}
           <form action="{% url 'wg_action' router.pk 'create' %}" method="post">{% csrf_token %}<button class="secondary">Создать AmneziaWG повторно</button></form>
@@ -184,7 +193,7 @@
         </details>
         {% endif %}
       </div>
-      <small class="cadence">{% if wg_connection %}Автопроверка RCI через AmneziaWG{% else %}Автопроверка{% endif %} каждые 180 минут</small>
+      {% if not single_tunnel %}<small class="cadence">{% if wg_connection %}Автопроверка RCI через AmneziaWG{% else %}Автопроверка{% endif %} каждые 180 минут</small>{% endif %}
     </section>
     {% if interfaces %}
     <details class="card network" id="network"{% if request.GET.interfaces %} open{% endif %}>

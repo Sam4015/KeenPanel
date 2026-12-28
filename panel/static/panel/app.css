@@ -156,6 +156,9 @@ details[open]>summary>svg:last-child { transform:rotate(90deg) }
 .network>summary { padding:0 }
 .network[open] { grid-column:1/-1 }
 .cadence { padding-top:10px; border-top:1px solid var(--line); font-size:11px }
+.single-tunnel .channel { border:0 }
+.single-tunnel .channel>summary { padding:0 }
+.single-tunnel .channel[open]>summary { margin-bottom:14px }
 .channel[open] { padding-bottom:14px }
 .wg-actions,.interface-tool-buttons,.maintenance,.router-interfaces,.wg-firewall,.action-fold { margin-top:12px }
 .wg-actions,.interface-tool-buttons { gap:8px }
@@ -186,20 +189,31 @@ dialog h2 { font-size:23px }
 dialog h3 { margin:16px 0 6px }
 dialog .form-card { margin:14px 0 }
 .client-dialog-actions { margin-top:16px; justify-content:flex-end }
-.router-delete-footer { margin-top:var(--gap); text-align:center }
+.client-rename-form .row { margin-top:6px; align-items:stretch }
+.client-rename-form .row input { margin:0 }
+.client-rename-form .row button { flex:none }
+.client-settings { margin:18px 0; border-radius:14px; padding:0 15px; background:var(--surface) }
+.client-settings :is(a,summary,button) { display:flex; align-items:center; gap:8px; min-height:48px; font-size:14px; padding:9px 0 }
+.client-settings :is(details,a,button) { border-top:1px solid var(--line) }
+.client-settings>a:first-child,.client-settings>details:first-child { border:0 }
+.client-settings .text-btn { justify-content:flex-start; width:100%; border-radius:0 }
+.client-settings :is(a,summary,.text-btn)::after { content:"›"; font-size:19px; margin-left:auto; color:var(--blue) }
+.client-settings details[open]>summary::after { transform:rotate(90deg) }
+.login-toggle { justify-content:space-between; width:100%; font-weight:600 }
+.login-toggle span { display:flex; background:var(--muted); width:40px; padding:3px; border-radius:20px; flex:none }
+.login-toggle span::after { content:""; width:18px; height:18px; background:white; border-radius:50% }
+.login-toggle[aria-checked=true] span { background:var(--button); justify-content:flex-end }
+.split [data-route]:only-child .primary { border-radius:12px }
+.client-addresses { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px }
+.copy-ip { background:var(--tint); text-align:left; border-radius:12px; display:flex; align-items:center; justify-content:space-between; padding:8px 12px; flex:1 1 144px; gap:4px; font-variant-numeric:tabular-nums }
+.copy-ip small { margin:0 }
+.copy-ip strong { font-size:14px; font-weight:600 }
+.copy-ip svg { width:16px; height:16px; color:var(--blue) }
+.copy-notice { text-align:center; color:var(--blue) }
+.copy-notice:empty { display:none }
 .access-card { display:grid; gap:16px }
 .access-card code { display:block; font-size:13px; overflow-wrap:anywhere; margin:6px 0 12px }
-.access-state { display:grid; gap:10px; padding:16px; background:var(--tint); border-radius:14px }
-.access-state strong { gap:6px; font-size:14px }
-.access-state svg,.access-options summary svg { color:var(--blue) }
-.access-state small,.access-card .form-card small { font-size:14px; margin:0 }
-.access-state form { margin-top:4px }
-.access-options { border-top:1px solid var(--line); padding-top:4px }
-.access-options summary,.access-options a { display:flex; gap:10px; align-items:center; min-height:46px; list-style:none }
-.access-options a { display:block; border-top:1px solid var(--line); padding:12px 0 }
-.access-options a:hover { text-decoration:underline }
-.access-options summary svg:last-child { margin:0 }
-.access-options:not([open]) { margin-bottom:-6px }
+.access-card .form-card small { font-size:14px; margin:0 }
 .access-card .access-help { border-top:1px solid var(--line); padding-top:14px }
 .removal-note { font-size:13px; color:var(--muted) }
 .client-row .removal-note { grid-column:1/-1 }
@@ -405,16 +419,10 @@ input:is([type=checkbox],[type=radio]) { width:20px; height:20px; flex:none; mar
 .wg-steps li::marker { color:var(--blue); font-weight:700 }
 
 /* First contact and saved access */
-.wg-password-label { margin-top:12px; gap:4px 12px; flex-wrap:wrap }
-.wg-password-label label { margin:0 }
-.wg-password-label button { min-height:40px; min-width:0; max-width:100%; overflow-wrap:anywhere; white-space:normal }
-[data-login-edit] { margin-bottom:10px }
 [data-to-https] { margin:10px auto 0; display:block; min-height:40px }
 .wg-progress { background:var(--tint); padding:14px; border-radius:14px; display:grid; gap:10px }
 .wg-progress>div { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 12px; font-size:14px }
 .wg-progress>div:first-child strong { color:var(--green) }
-.wg-rule-result { overflow-wrap:anywhere; line-height:1.45 }
-.wg-rule-result:empty { display:none }
 .access-card .form-card { padding:0; border:0; box-shadow:none; background:none }
 
 /* Account activity */

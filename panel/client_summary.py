@@ -3,6 +3,7 @@ from urllib.parse import urlsplit
 from hashlib import sha256
 
 from .wg_onboarding import stage
+from .wireguard import HubError, home_address
 
 from django.template.defaultfilters import filesizeformat
 from django.utils import timezone
@@ -122,7 +123,11 @@ def live_status(peer, connections):
 
     # Refresh action forms when a diagnosis changes, even offline -> offline.
     # Never include credentials, certificate names or keys in public status data.
-    revision = (step, wg.pk if wg else None, wg.wg_retries if wg else None,
+    try:
+        lan = home_address(peer, wg)
+    except HubError:
+        lan = ""
+    revision = (step, lan, wg.pk if wg else None, wg.wg_retries if wg else None,
                 wg.checked_at if wg and wg.status == "offline" else None,
                 wg.diagnostic_message if wg and wg.status == "offline" else "")
     return {
@@ -131,7 +136,7 @@ def live_status(peer, connections):
         "state": state, "label": "VPN онлайн" if state == "online" and not online else state.label,
         "partial": state == "online" and any(c.status == "offline" and not c.wg_retry_at for c in connections),
         "connections": {str(c.pk): {"status": c.status, "label": c.get_status_display()} for c in connections},
-        "joined": bool(peer.handshake),
+        "joined": bool(peer.handshake), "lan": lan,
         "fields": {
             "registered": "Есть" if peer.registered else "Нет",
             "checked": "Проверено " + stamp(checked, "%d.%m %H:%M") if checked else "",

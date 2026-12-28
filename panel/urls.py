@@ -232,6 +232,10 @@ def router_detail(request, pk):
             info["rci_destination"] = f"{destination}:{url.port}"
         except ValueError:
             info["rci_destination"] = "проверьте порт"
+    info["editors"] = wg_views.access_options(info["peer"], info["wg_connection"])
+    if info["router_app"] or info.get("quick_router"):
+        info["login_toggle"] = wg_views.login_toggle(info["peer"], info["routes"][0]["app"])
+    info["single_tunnel"] = bool(info["wg_connection"] and not info["other_connections"] and not info["router_links"])
     info["proxy_ready"] = wg_views.proxy_enabled()
     info["setup_wg"] = request.GET.get("setup") == "wg"
     if info["peer"]:
@@ -241,6 +245,10 @@ def router_detail(request, pk):
         if info["setup_wg"] and request.session.get("wg_download") == [router.pk, info["peer"].public]:
             del request.session["wg_download"]
             info["download_now"] = True
+    # A saved web shortcut can still exist after RCI stops working.
+    info["show_access_help"] = not info.get("show_import") and (
+        not info["routes"] or (info["wg_connection"] and info["peer"].handshake
+                               and info["wg_connection"].status != "online"))
     info["pairing"] = wg_setup.pairing(info["peer"], info["wg_connection"])
     try:
         wg_network = wireguard.network() if settings.WG_ENDPOINT else None

@@ -8,7 +8,6 @@
 <h1>Добавить приложение</h1>
 <p class="app-caption">Выберите приложение для «{{ peer.router.name }}». Добавляйте только те приложения, которые уже установлены на роутере.</p>
 <div class="app-choices">
-  <a href="{% if shortcut %}{% url 'wg_app_edit' peer.router_id shortcut.pk %}{% else %}?preset=keenetic{% endif %}">{% include "panel/app_icon.html" with kind="keenetic" %}<span>Keenetic<small>Веб-интерфейс роутера{% if shortcut %} · Уже добавлен{% endif %}</small></span></a>
   {% for item in app_choices %}
     {% if item.quick %}
       <form class="quick-app" method="post" action="?preset={{ item.kind }}">
@@ -29,7 +28,10 @@
     {% endif %}
   {% endfor %}
   <a href="?preset=custom">{% include "panel/app_icon.html" with kind="custom" %}<span>Другое приложение<small>Указать свой порт и способ входа</small></span></a>
-  <a href="{% url 'panel_access_add' peer.router_id %}?kind=extra"><span class="symbol"><svg><use href="#i-globe"/></svg></span><span>По ссылке HTTPS<small>Открывать домен в новой вкладке</small></span></a>
+  {% if show_keenetic and not shortcut %}
+    <a href="?preset=keenetic">{% include "panel/app_icon.html" with kind="keenetic" %}<span>Keenetic<small>Веб-интерфейс роутера</small></span></a>
+  {% endif %}
+  <a href="{% url 'panel_access_add' peer.router_id %}?kind=extra"><span class="symbol"><svg><use href="#i-globe"/></svg></span><span>По ссылке HTTPS</span></a>
 </div>
 {% endif %}
 {% if form.port_defaults %}
@@ -59,7 +61,7 @@
       <details class="app-extra"{% if link or form.errors %} open{% endif %}><summary>Параметры подключения</summary>
         {{ form.name.as_field_group }}
         <p>{{ form.endpoint.scheme|upper }} · {{ form.lan|default:peer.ip }} · порт {{ form.endpoint.port }}</p>
-        <a href="{% url 'wg_access' peer.router_id %}">Настроить управление роутером</a>
+        <a href="{% url 'router' peer.router_id %}?edit=client">Настройки роутера</a>
       </details>
     {% else %}
       {% if peer.rci.wg_tls_pin == "pending" %}

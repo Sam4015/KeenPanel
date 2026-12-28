@@ -1,10 +1,44 @@
 <dialog class="client-rename-dialog" id="client-rename-dialog" aria-labelledby="client-rename-title">
-  <div class="client-dialog-head"><h2 id="client-rename-title">Название клиента</h2><button class="dialog-close" type="button" aria-label="Закрыть окно" data-close-router-rename-dialog>×</button></div>
-  <form method="post" action="{% url 'router_rename' router.pk %}" class="form-card client-rename-form">{% csrf_token %}<label for="client-name-input">Название клиента</label><input id="client-name-input" name="name" type="text" value="{{ client_title }}" maxlength="100" required autocomplete="off"><div class="client-dialog-actions"><button class="secondary" type="button" data-close-router-rename-dialog>Отмена</button><button class="primary" type="submit">Сохранить</button></div></form>
+  <div class="client-dialog-head"><h2 id="client-rename-title">Изменить клиента</h2><button class="dialog-close" type="button" aria-label="Закрыть окно" data-dismiss autofocus>×</button></div>
+  <form method="post" action="{% url 'router_rename' router.pk %}" class="client-rename-form">{% csrf_token %}
+    <label for="client-name-input">Название клиента</label>
+    <div class="row"><input id="client-name-input" name="name" type="text" value="{{ client_title }}" maxlength="100" required autocomplete="off">
+      <button class="primary" type="submit">Сохранить</button>
+    </div>
+  </form>
+  <div class="client-settings">
+    {% if peer %}
+      {% if not wg_connection %}
+        <a href="{% url 'wg_access' router.pk %}">Подключить управление</a>
+      {% elif editors.login %}
+        <a href="{% url 'wg_access' router.pk %}?edit=login">Данные входа</a>
+      {% else %}
+        <a href="{% url 'wg_rci' router.pk %}">Данные входа · токен</a>
+      {% endif %}
+      {% if login_toggle %}
+        <form method="post" action="{% url 'wg_action' router.pk 'toggle-login' %}">
+          {% csrf_token %}
+          <button type="submit" class="login-toggle" role="switch" aria-checked="{{ login_toggle.enabled|yesno:'true,false' }}"
+                  name="toggle" value="{{ login_toggle.token }}">Автовход в Keenetic<span aria-hidden="true"></span></button>
+        </form>
+      {% endif %}
+    {% elif other_connections|length == 1 %}
+      <a href="{% url 'connection_edit' router.pk other_connections.0.pk %}">Данные входа</a>
+    {% endif %}
+    <details{% if request.GET.edit == "client" %} open{% endif %}>
+      <summary>Дополнительные настройки</summary>
+      {% if peer %}
+        {% if editors.address %}<a href="{% url 'wg_access' router.pk %}?edit=address">Адрес и протокол</a>{% endif %}
+        {% if editors.name %}<a href="{% url 'wg_access' router.pk %}?edit=name">Имя сертификата HTTPS</a>{% endif %}
+        {% if editors.certificate %}<a href="{% url 'wg_access' router.pk %}?edit=certificate">Сертификат роутера</a>{% endif %}
+        {% if wg_connection.auth_method != "token" %}<a href="{% url 'wg_rci' router.pk %}">Порт и способ входа</a>{% endif %}
+        <a href="#wg-firewall" data-open-firewall>Межсетевой экран</a>
+      {% endif %}
+      <button type="button" class="text-btn" data-modal="add-channel" data-dismiss>Добавить подключение</button>
+    </details>
+  </div>
+  <button type="button" class="danger-button wide" data-modal="client-delete" data-dismiss aria-haspopup="dialog">Удалить клиента</button>
 </dialog>
-<div class="router-delete-footer">
-  <button type="button" class="danger-button" data-modal="client-delete" aria-haspopup="dialog">Удалить клиента</button>
-</div>
 <dialog id="client-delete" aria-labelledby="delete-title">
   <h2 id="delete-title">Удалить клиента «{{ client_title }}»?</h2>
   <p>Панель удалит подключения, ссылки и сохранённые данные входа этого клиента. Это действие нельзя отменить.</p>

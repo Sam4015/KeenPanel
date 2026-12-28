@@ -39,6 +39,31 @@ class OnboardingTests(TestCase):
             self.peer.handshake = self.peer.checked_at = timezone.now()
             self.peer.save()
 
+    def test_editor_and_address_copy_work_for_new_and_existing_clients(self):
+        self.create(False)
+        card = self.client.get(self.path, secure=True)
+        self.assertContains(card, f'data-copy-ip="{self.peer.ip}"')
+        self.assertNotContains(card, 'Скопировать LAN IP')
+        self.peer.handshake = self.peer.checked_at = timezone.now()
+        self.peer.save()
+        with tls_router():
+            tick()
+            self.assertTrue(Connection.objects.get().wg_quick_login)
+            self.assertEqual(self.client.post(self.access, self.edits, secure=True).status_code, 302)
+            self.assertTrue(Connection.objects.get().wg_quick_login)
+        home = {"name": "Home", "rci_id": "Bridge0", "type": "Bridge", "ipv4": "172.20.14.5/24"}
+        Connection.objects.update(interfaces_data=[home])
+        card = self.client.get(self.path, secure=True)
+        self.assertContains(card, 'data-copy-ip="172.20.14.5"')
+        self.assertContains(card, f'href="{self.access}?edit=login"', count=1)
+        self.assertNotContains(card, "Изменить настройки")
+        self.assertNotContains(card, "Проверить HTTPS вручную")
+        self.assertNotContains(card, "Управление работает. Ничего менять не нужно.")
+        self.assertRedirects(self.client.get(self.access, secure=True), self.path + "?edit=client",
+                             fetch_redirect_response=False)
+        Connection.objects.update(interfaces_data=[home, dict(home, ipv4="10.1.1.1")])
+        self.assertNotContains(self.client.get(self.path, secure=True), "Скопировать LAN IP")
+
     def test_one_shared_snapshot_and_immediate_login_without_open_card(self):
         self.create(False)
         tick()

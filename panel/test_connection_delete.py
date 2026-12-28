@@ -72,7 +72,7 @@ class ConnectionDeleteTests(TestCase):
         self.assertContains(page, f'action="{self.rci_path}"', count=1)
         self.assertContains(page, "Удалить доступ RCI")
         self.assertNotContains(page, "lab-only")
-        for path in ("wg/access/", "wg/rci/"):
+        for path in ("wg/access/?edit=login", "wg/rci/"):
             page = self.client.get(self.base + path, secure=True)
             self.assertNotContains(page, self.rci_path)
             self.assertNotContains(page, "Удалить доступ RCI")

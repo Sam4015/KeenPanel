@@ -80,8 +80,12 @@ def application_lan(peer, *, confirmed_only=False):
         return ""
     slot(peer.ip)
     fallback = "" if confirmed_only else settings.WG_LAN_IP
-    rci = getattr(peer, "rci", None)
-    if not rci or rci.router_id != peer.router_id:
+    return home_address(peer, getattr(peer, "rci", None), fallback)
+
+
+def home_address(peer, rci, fallback=""):
+    """Read the verified Home snapshot even when LAN routing is disabled."""
+    if not rci or rci.router_id != peer.router_id or rci.wg_peer_id != peer.pk:
         return fallback
     addresses = set()
     for item in rci.interfaces_data or []:

@@ -154,6 +154,8 @@ def action(request, pk, operation):
     if (operation in {"disable", "delete", "rotate", "firewall-on", "firewall-off", "guard-http"}
             and request.POST.get("confirm") != operation):
         return HttpResponseBadRequest("Подтвердите действие.")
+    if operation == "toggle-login":
+        return toggle_login(request, router)
     if operation == "open-router":
         return open_router(request, get_object_or_404(WireGuardPeer, router=router))
     if operation in {"firewall-on", "firewall-off"}:
@@ -210,11 +212,11 @@ def clear_management(peer):
     peer.save(update_fields=["firewall_enabled", "firewall_http", "firewall_message", "firewall_checked_at"])
 
 
-def revoke_shortcuts(peer):
+def revoke_shortcuts(peer, *, keep_login=False):
     shortcuts = peer.apps.filter(login_mode__in=ROUTER_MODES)
     ProxyGrant.objects.filter(app__in=shortcuts).delete()
-    shortcuts.update(login_mode=LocalApp.LoginMode.ROUTER, status="unknown", checked_at=None,
-                     check_message="", check_started_at=None)
+    reset = {} if keep_login else {"login_mode": LocalApp.LoginMode.ROUTER}
+    shortcuts.update(status="unknown", checked_at=None, check_message="", check_started_at=None, **reset)
 
 
 class CertificateNameForm(forms.Form):
@@ -232,6 +234,21 @@ def suggested_hostname(peer):
         owner=peer.router.owner, router=peer.router, kind=PanelLink.Kind.ROUTER
     ).values_list("domain", flat=True) if DOMAIN_RE.fullmatch(d))
     return next(iter(names)) if len(names) == 1 else ""
+
+
+def access_options(peer, current):
+    if not current:
+        return {}
+    saved = current.password.startswith("fernet$")
+    http = saved and current.endpoint.startswith("http://")
+    return {
+        "login": current.auth_method == "digest",
+        "address": bool(wg_setup.local_binding(peer, current)),
+        "name": http or (saved and current.wg_tls_pin == "pending"),
+        "certificate": valid_pin(current.wg_tls_pin),
+        "check_https": http and current.endpoint.endswith(":80"),
+        "upgrade": http and current.status == "offline",
+    }
 
 
 @never_cache
@@ -298,11 +315,11 @@ def access(request, pk):
 
     context["fix_login"] = bool(current and current.diagnostic_message == WG_LOGIN_REFUSED)
     context["inspect_pin"] = bool(pinned and "Сертификат HTTPS" in current.diagnostic_message)
-    context["auto_http"] = saved and urlsplit(current.endpoint).port == 80
+    editors = access_options(peer, current)
     if binding:
         context["local_binding"] = binding
         context["local_form"] = wg_setup.LocalAccess(request.POST if local else None, peer=peer)
-    can_name = saved or (current and current.wg_tls_pin == "pending" and current.password.startswith("fernet$"))
+    can_name = editors.get("name")
     if can_name:
         context["domain_form"] = CertificateNameForm(
             request.POST if named else None, initial={"hostname": suggested_hostname(peer)})
@@ -312,26 +329,22 @@ def access(request, pk):
             context["local_router"] = lan_address(peer.ip)
 
     def show():
-        # Render only the selected repair. Never send unrelated credential
-        # fields, certificate details or action forms with the overview.
-        editors = {"login": not current or current.auth_method == "digest",
-                   "address": bool(binding), "name": can_name, "certificate": pinned}
         if context.get("guide"):
             editor = "guide"
         elif not current:
             editor = "login"
         elif request.method == "GET" and "edit" in request.GET:
             requested = request.GET["edit"]
-            editor = requested if editors.get(requested) else ""
+            editor = requested if requested in ("login", "address", "name", "certificate") and editors.get(requested) else ""
         elif context.get("sni_blocked") and can_name:
             editor = "name"
-        elif action == "password" or (not action and context["fix_login"]):
+        elif action == "password" or (not action and context["fix_login"] and editors["login"]):
             editor = "login"
         elif pinned and (action in ("inspect", "replace") or context["inspect_pin"]):
             editor = "certificate"
         elif local and not context.get("need_domain"):
             editor = "address"
-        elif context.get("need_domain") and can_name:
+        elif (context.get("need_domain") or action == "reuse") and can_name:
             editor = "name"
         else:
             editor = ""
@@ -343,7 +356,13 @@ def access(request, pk):
                 context["can_ssh"] = (current.auth_method == "digest" and not current.wg_setup_started
                                       and current.diagnostic_message in SNI_MESSAGES)
                 context["remembered"] = choices(current, pairing["binding"])
-        context.update(editor=editor, editors=editors, tunnel=peer.tunnel)
+        if not editor:
+            if peer.deleting:
+                return redirect("wg_rci", pk=pk)
+            if request.method == "POST":
+                return redirect("router", pk=pk)
+            return redirect(reverse("router", args=[pk]) + "?edit=client")
+        context["editor"] = editor
         return render(request, "panel/access.html", context)
 
     if request.method != "POST":
@@ -491,9 +510,20 @@ def access(request, pk):
             if remembered and not remembered.consume(current, automatic=action != "remembered"):
                 messages.error(request, "Запись устарела. Обновите карточку.")
                 return redirect("router", pk=pk)
+            # Keep only an existing opt-in for the same verified origin and account.
+            # Always revoke browser grants issued with the previous credentials.
+            same_target = (editing and verify and current.wg_tls_pin != "pending"
+                           and current.auth_method == profile["auth_method"] == "digest"
+                           and current.username == profile["username"]
+                           and current.endpoint == profile["endpoint"]
+                           and current.wg_tls_pin == profile["wg_tls_pin"]
+                           and router_endpoint(peer) is not None)
             if verify:
+                keep_login = same_target and shortcuts.filter(**address).exists()
                 shortcuts.update(**address)
-            revoke_shortcuts(peer)
+            else:
+                keep_login = False
+            revoke_shortcuts(peer, keep_login=keep_login)
             peer.firewall_http = profile["endpoint"].startswith("http://")
             peer.save(update_fields=["firewall_http"])
             profile.update(status="unknown", checked_at=None, diagnostic_message="", wg_ssh_once="", wg_ssh_result="",
@@ -501,7 +531,8 @@ def access(request, pk):
                            wg_setup_started=None if verify else timezone.now(), wg_retries=0, wg_retry_at=None)
             if editing and not verify:
                 profile.update(wg_auto_lan=current.wg_auto_lan, wg_auto_http=current.wg_auto_http)
-            if action in ("password", "domain_login"):
+            if not same_target and (action in ("password", "domain_login")
+                                    or (current and current.wg_tls_pin != "pending" and verify)):
                 profile["wg_quick_login"] = False
             if not current or profile["endpoint"] != current.endpoint:
                 profile.update(wg_https_misses=0, wg_https_last_try=None)
@@ -877,6 +908,7 @@ def app_edit(request, pk, app_pk=None):
             choices.append(dict(kind=kind, name=name, existing=existing, quick=available.get(kind)))
     return render(request, "panel/app_form.html", {
         "app_choices": choices,
+        "show_keenetic": not preset and not quick_router(peer),
         "peer": peer, "form": form, "preset": preset, "link": link, "editing": bool(app_pk),
         "shortcut": peer.apps.filter(login_mode__in=ROUTER_MODES).first() if not app_pk else None,
     })
@@ -932,6 +964,43 @@ def quick_router(peer):
     auto = peer.rci.wg_quick_login and router_autologin(peer)
     return LocalApp(peer=peer, name="Keenetic", lan_ip=lan, scheme=endpoint.scheme, port=endpoint.port,
                     login_mode=LocalApp.LoginMode.ROUTER_AUTO if auto else LocalApp.LoginMode.ROUTER)
+
+
+def login_toggle(peer, app):
+    """Tie the one-click action to the account, target and opt-in seen on the card."""
+    if not app or peer.deleting or not router_autologin(peer):
+        return None
+    current = peer.rci
+    enabled = app.login_mode == LocalApp.LoginMode.ROUTER_AUTO
+    if not enabled and current.status != "online":
+        return None
+    try:
+        target = app_target(app)
+    except (OSError, ValueError, HubError):
+        return None
+    # The first click on Open saves the virtual shortcut in a separate tab.
+    # Its database ID can change while this card and its verified target stay valid.
+    state = (peer.pk, peer.public, current.pk, current.username, current.password,
+             current.wg_tls_pin, target, enabled)
+    return {"enabled": enabled, "token": salted_hmac("router-login", repr(state), algorithm="sha256").hexdigest()}
+
+
+@transaction.atomic
+def toggle_login(request, router):
+    peer = get_object_or_404(WireGuardPeer, router=router)
+    app = peer.apps.filter(login_mode__in=ROUTER_MODES).first() or quick_router(peer)
+    toggle = login_toggle(peer, app)
+    if not toggle or not constant_time_compare(toggle["token"], request.POST.get("toggle", "")):
+        messages.warning(request, "Подключение изменилось. Проверьте настройки входа.")
+        return redirect("router", pk=router.pk)
+    enabled = not toggle["enabled"]
+    if app.pk:
+        ProxyGrant.objects.filter(app=app).delete()
+        app.login_mode = LocalApp.LoginMode.ROUTER_AUTO if enabled else LocalApp.LoginMode.ROUTER
+        app.save(update_fields=["login_mode"])
+    # Before the first open there is no shortcut. Don't create one or touch firewall rules.
+    Connection.objects.filter(wg_peer=peer).update(wg_quick_login=enabled and not app.pk)
+    return redirect("router", pk=router.pk)
 
 
 def open_router(request, peer):

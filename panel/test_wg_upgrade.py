@@ -70,14 +70,16 @@ class UpgradeTests(TestCase):
             checked_at=timezone.now() - timedelta(minutes=181))
         self.path = f"/routers/{router.pk}/wg/access/"
 
-    def test_access_overview_after_pause_is_read_only_until_manual_check(self):
+    def test_card_after_pause_is_read_only_until_manual_check(self):
         previous = timezone.now()
         Connection.objects.update(wg_https_misses=3, wg_https_last_try=previous)
         with patch("panel.wg_transport.device_socket") as dial:
-            page = self.client.get(self.path, secure=True)
+            page = self.client.get(self.path, secure=True, follow=True)
             self.assertContains(page, 'Проверить HTTPS вручную', count=1)
-            self.assertContains(page, 'Изменить настройки', count=1)
-            for hidden in ('id="id_wg_password"', 'name="binding"', 'name="hostname"', 'Удалить доступ RCI'):
+            self.assertContains(page, "data-auto-edit")
+            self.assertContains(page, f'href="{self.path}?edit=login"', count=1)
+            self.assertNotContains(page, "Изменить настройки")
+            for hidden in ('id="id_wg_password"', 'name="binding"', 'name="hostname"', self.c.password):
                 self.assertNotContains(page, hidden)
             for editor, field in (("address", "binding"), ("login", "wg_password"), ("name", "hostname")):
                 page = self.client.get(self.path + "?edit=" + editor, secure=True)
@@ -98,7 +100,7 @@ class UpgradeTests(TestCase):
         Connection.objects.update(status="online", diagnostic_message="", endpoint=auto_endpoint(self.peer),
                                   wg_tls_pin=pin)
         for query in ("", "?edit=name", "?edit=address"):
-            page = self.client.get(self.path + query, secure=True)
+            page = self.client.get(self.path + query, secure=True, follow=True)
             self.assertContains(page, 'HTTPS через AmneziaWG')
             self.assertNotContains(page, pin)
             self.assertNotContains(page, 'name="check_https"')
@@ -294,7 +296,7 @@ class UpgradeTests(TestCase):
         url = reverse("connection_check", args=[self.c.router_id, self.c.pk])
         previous = timezone.now()
         Connection.objects.update(wg_https_misses=3, wg_https_last_try=previous)
-        page = self.client.get(self.path, secure=True)
+        page = self.client.get(f"/routers/{self.c.router_id}/", secure=True)
         self.assertContains(page, "Автопроверка HTTPS остановлена")
         self.assertContains(page, 'name="check_https"')
         with patch("panel.wg_views.enqueue_checks"), router_pair({}), patch(

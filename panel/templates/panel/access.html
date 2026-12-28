@@ -2,11 +2,7 @@
 {% block title %}Доступ к роутеру{% endblock %}
 {% block content %}
 <div class="narrow">
-  {% if editor and wg_connection %}
-    <a class="back-link" href="{% url 'wg_access' router.pk %}?edit=overview">← К настройкам доступа</a>
-  {% else %}
-    <a class="back-link" href="{% url 'router' router.pk %}">← К карточке клиента</a>
-  {% endif %}
+  <a class="back-link" href="{% url 'router' router.pk %}">← К карточке клиента</a>
   <section class="card access-card">
     <div><small>{{ router.name }} · AmneziaWG</small>
       <h1>{% if editor == "login" and wg_connection %}Логин и пароль{% elif editor == "address" %}Адрес и протокол{% elif editor == "name" %}Имя сертификата{% elif editor == "certificate" %}Сертификат роутера{% else %}Доступ к роутеру{% endif %}</h1>
@@ -19,7 +15,7 @@
       <form method="post" class="form-card">{% csrf_token %}
         {% if wg_connection %}
           {% if fix_login %}<strong>При предыдущей проверке роутер отклонил вход (HTTP 401).</strong>{% endif %}
-          <small>Проверим новые данные перед сохранением. После сохранения автовход потребуется включить заново.</small>
+          <small>Сначала проверим вход. Если проверка не пройдёт, прежние настройки сохранятся.</small>
         {% endif %}
         {{ login.as_p }}
         {% if not wg_connection %}
@@ -27,7 +23,7 @@
         {% endif %}
         <button class="primary wide" name="access" value="password">{% if wg_connection %}Проверить и сохранить{% else %}Подключить управление{% endif %}</button>
       </form>
-      {% if not wg_connection %}<a class="text-btn" href="{% url 'wg_rci' router.pk %}">Другой порт или токен</a>{% endif %}
+      {% if not wg_connection %}<a class="text-btn" href="{% url 'wg_rci' router.pk %}">Ручная настройка подключения</a>{% endif %}
     {% elif editor == "address" %}
       {% include "panel/ip_access.html" %}
     {% elif editor == "name" %}
@@ -48,48 +44,6 @@
           <button class="secondary wide" name="access" value="inspect">Сверить сертификат</button>
         {% endif %}
       </form>
-    {% else %}
-      <div class="access-state">
-        <div class="between wrap">
-          <strong class="row"><svg aria-hidden="true"><use href="#i-lock"/></svg>{% if wg_connection.wg_tls_pin == "pending" %}AmneziaWG{% elif wg_connection.endpoint|slice:":7" == "http://" %}HTTP через AmneziaWG{% else %}HTTPS через AmneziaWG{% endif %}</strong>
-          {% if tunnel.0 != "online" %}<span class="badge {{ tunnel.0 }}"><i></i>{{ tunnel.1 }}</span>
-          {% elif wg_connection.status == "unknown" %}<span class="badge unknown"><i></i>Ожидает проверки</span>
-          {% else %}<span class="badge {{ wg_connection.status }}"><i></i>{{ wg_connection.get_status_display }}</span>{% endif %}
-        </div>
-        {% if tunnel.0 != "online" %}
-          <small>Проверьте, включён ли туннель на роутере.</small>
-        {% elif wg_connection.status == "online" %}
-          {% if auto_http %}
-            {% if wg_connection.wg_https_paused %}
-              <small>AmneziaWG шифрует трафик. Автопроверка HTTPS остановлена после {{ wg_connection.HTTPS_MISS_LIMIT }} попыток. Ничего менять не нужно.</small>
-            {% else %}
-              <small>AmneziaWG шифрует трафик. Панель сама перейдёт на HTTPS, если проверка пройдёт успешно.</small>
-            {% endif %}
-          {% else %}
-            <small>Управление работает. Ничего менять не нужно.</small>
-          {% endif %}
-        {% else %}
-          <small>{{ wg_connection.diagnostic_message|default:"Панель проверит вход автоматически." }}</small>
-        {% endif %}
-        {% if saved and auto_http and wg_connection.status == "online" %}
-          <form method="post" action="{% url 'connection_check' router.pk wg_connection.pk %}">{% csrf_token %}
-            <input type="hidden" name="check_https" value="1">
-            <button type="submit" class="secondary wide"><svg aria-hidden="true"><use href="#i-reload"/></svg>{% if wg_connection.wg_https_paused %}Проверить HTTPS вручную{% else %}Проверить HTTPS сейчас{% endif %}</button>
-          </form>
-        {% elif saved and not need_domain and wg_connection.status != "online" and not wg_connection.wg_setup_started %}
-          <form method="post">{% csrf_token %}
-            <button class="secondary wide" name="access" value="reuse">Проверить HTTPS</button>
-          </form>
-        {% endif %}
-      </div>
-      <details class="access-options"{% if request.GET.edit == "overview" %} open{% endif %}>
-        <summary><svg aria-hidden="true"><use href="#i-settings"/></svg><span class="grow">Изменить настройки</span><svg aria-hidden="true"><use href="#i-right"/></svg></summary>
-        {% if editors.login %}<a href="?edit=login">Логин и пароль</a>{% endif %}
-        {% if editors.address %}<a href="?edit=address">Адрес и протокол<small>Если нужно указать локальный IP роутера</small></a>{% endif %}
-        {% if editors.name %}<a href="?edit=name">Имя сертификата HTTPS<small>Если роутер требует домен для входа</small></a>{% endif %}
-        {% if editors.certificate %}<a href="?edit=certificate">Сертификат роутера<small>Проверить отпечаток после замены</small></a>{% endif %}
-        <a href="{% url 'wg_rci' router.pk %}">{% if wg_connection.auth_method == "token" %}Токен и порт{% else %}Другой порт или токен{% endif %}</a>
-      </details>
     {% endif %}
   </section>
 </div>

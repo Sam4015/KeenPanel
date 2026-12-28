@@ -196,42 +196,30 @@ document.querySelectorAll("[data-wg-intro]").forEach(intro => {
   const {wg_username: login, wg_password: password, wg_http: http} = form.elements;
   const summary = intro.querySelector("[data-access-summary]");
   const automatic = summary.textContent;
-  const edit = intro.querySelector("[data-edit-login]");
-  const loginBox = intro.querySelector("[data-login-edit]");
-  function reveal(show) {
-    loginBox.hidden = !show;
-    edit.setAttribute("aria-expanded", String(show));
-    if (show) login.focus();
-  }
-  edit.addEventListener("click", () => reveal(loginBox.hidden));
-  form.addEventListener("reset", () => reveal(false));
   function sync() {
     const tunnel = mode.value === "tunnel";
     for (const fields of intro.querySelectorAll("[data-wg-credentials], [data-wg-manual]")) {
       fields.hidden = fields.disabled = tunnel;
     }
-    intro.querySelector("[data-mode-label]").textContent = ({
-      managed: "Автовход и правила", login: "Автовход без правил", tunnel: "Только туннель"
-    })[mode.value] + " · изменить";
+    intro.querySelector("[data-mode-label]").textContent =
+      !tunnel && form.elements.wg_ssh.checked ? "Дополнительно · SSH разрешён" : "Дополнительно";
     summary.textContent = http.checked ? automatic : "Для входа используем только HTTPS через AmneziaWG.";
     intro.querySelector("[data-login-notice]").hidden = tunnel;
     intro.querySelector("[data-login-only]").hidden = mode.value !== "login";
     intro.querySelector("[data-rule-notice]").hidden = mode.value !== "managed";
     intro.querySelector("[data-tunnel-only]").hidden = !tunnel;
-    intro.querySelector("[data-login-name]").textContent = login.value || "не указан";
     submit.value = mode.value;
     login.required = password.required = !tunnel;
   }
   mode.addEventListener("change", sync);
   http.addEventListener("change", sync);
-  login.addEventListener("input", sync);
-  login.addEventListener("invalid", () => reveal(true));
+  form.elements.wg_ssh.addEventListener("change", sync);
   form.addEventListener("reset", () => setTimeout(sync, 0));
   // An implicit Enter must not opt in to firewall changes.
   form.addEventListener("keydown", event => {
     if (intro.disabled || event.isComposing || event.key !== "Enter" || event.target.tagName !== "INPUT") return;
     event.preventDefault();
-    if (event.target === form.elements.name && mode.value !== "tunnel" && !password.value) password.focus();
+    if ([form.elements.name, login].includes(event.target) && mode.value !== "tunnel" && !password.value) password.focus();
     else submit.focus();
   });
   form.addEventListener("submit", event => {
@@ -295,6 +283,7 @@ if (clientDialog) {
   close.addEventListener("click", () => clientDialog.close());
   clientDialog.addEventListener("close", () => {
     form.reset();
+    if (intro) intro.querySelector(".wg-more").open = false;
     for (const toggle of form.querySelectorAll('.password-toggle[aria-pressed="true"]')) toggle.click();
     if (clientDialog.dataset.autoOpen === "true") location.assign(close.dataset.returnToOverview);
   });
@@ -410,10 +399,41 @@ document.querySelectorAll("form.check").forEach(form => {
   });
 });
 
-const renameDialog=document.querySelector("#client-rename-dialog");
-document.querySelector("[data-open-router-rename-dialog]")?.addEventListener("click",()=>renameDialog?.showModal?.());
-document.querySelectorAll("[data-close-router-rename-dialog]").forEach(button=>button.addEventListener("click",()=>renameDialog?.close?.()));
-renameDialog?.addEventListener("click",event=>{if(event.target===renameDialog)renameDialog.close()});
+const editClient = document.querySelector("[data-open-router-rename-dialog]");
+const clientSettings = document.getElementById("client-rename-dialog");
+editClient?.addEventListener("click", () => clientSettings.showModal());
+if (editClient?.hasAttribute("data-auto-edit")) {
+  clientSettings.showModal();
+  const url = new URL(location.href);
+  url.searchParams.delete("edit");
+  history.replaceState(null, "", url);
+}
+document.querySelector("[data-open-firewall]")?.addEventListener("click", () => {
+  clientSettings.close();
+  const firewall = document.getElementById("wg-firewall");
+  firewall.closest(".channel").open = firewall.open = true;
+  firewall.querySelector("summary").focus();
+});
+
+let copyTimeout;
+document.querySelectorAll("[data-copy-ip]").forEach(button => {
+  button.addEventListener("click", async () => {
+    const notice = document.querySelector(".copy-notice");
+    try {
+      await navigator.clipboard.writeText(button.dataset.copyIp);
+      notice.textContent = "Скопировано " + button.dataset.copyIp;
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(button.querySelector("strong"));
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      notice.textContent = "Адрес выделен. Скопируйте его вручную.";
+    }
+    clearTimeout(copyTimeout);
+    copyTimeout = setTimeout(() => { notice.textContent = ""; }, 2400);
+  });
+});
 
 document.querySelectorAll("[data-interface-panel]").forEach(panel=>{
   const toggle=panel.querySelector("[data-hide-inactive-toggle]");
@@ -565,7 +585,8 @@ document.querySelectorAll("[data-app-status-url]").forEach(card => {
     }
     badge(tunnel, live.tunnel, live.tunnel_label);
     badge(card.querySelector("[data-live-client]"), live.state, live.state === "unknown" ? "Нет данных" : live.label);
-    card.querySelector("[data-live-partial]").hidden = !live.partial || !!card.querySelector("[data-guide]");
+    const partial = card.querySelector("[data-live-partial]");
+    if (partial) partial.hidden = !live.partial || !!card.querySelector("[data-guide]");
     card.querySelector("[data-rules-note]").hidden = !live.fields.rules;
     for (const field of card.querySelectorAll("[data-live]")) {
       write(field, live.fields[field.dataset.live]);
