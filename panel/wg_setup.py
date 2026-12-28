@@ -190,6 +190,32 @@ def creation_options(post, *, new_client=False, login=None, local=None):
     return {"setup": setup}
 
 
+def resume_sni(peer, *, verified_link=None):
+    """Wake only a stalled first contact, never a working or rejected login."""
+    from .wg_transport import linked_tls_name, pending_profile
+
+    current = getattr(peer, "rci", None)
+    if (not current or current.wg_setup_started or current.wg_ssh_once
+            or current.auth_method != "digest" or current.diagnostic_message not in SNI_MESSAGES
+            or current.wg_ssh_result in ("auth", "method", "unconfirmed")
+            or not pairing(peer, current)):
+        return False
+    if verified_link:
+        if linked_tls_name(peer) != verified_link.lower():
+            return False
+    elif not (peer.firewall_enabled and current.wg_auto_http
+              and current.diagnostic_message in SNI_DENIALS):
+        return False
+    # No I/O here. An app addition or a newly verified router link can
+    # coincide with the timer. Claim the same diagnosis exactly once.
+    return bool(pending_profile(current).filter(
+        router_id=peer.router_id, router__owner_id=peer.router.owner_id, wg_peer__router_id=peer.router_id,
+        status="offline", diagnostic_message=current.diagnostic_message, wg_ssh_result=current.wg_ssh_result,
+        checked_at=current.checked_at, wg_setup_started__isnull=True, wg_ssh_once="",
+    ).update(status="unknown", diagnostic_message="", checked_at=None,
+             wg_setup_started=timezone.now(), wg_retries=0, wg_retry_at=None))
+
+
 def guided_access(peer, current):
     """Offer fallbacks only for a first contact with an unavailable HTTPS service."""
     if (not current or current.status != "offline" or current.wg_tls_pin != "pending"

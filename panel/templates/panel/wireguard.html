@@ -17,12 +17,15 @@
     {% if not peer.handshake %}<p class="muted" data-before-join>{% if wg_network %}Перед импортом проверьте, что {{ wg_network }} не пересекается с локальными сетями и другими VPN роутера. {% endif %}Для импорта нужен AWG Manager или штатная поддержка AmneziaWG 2.0. Храните файл как пароль.</p>{% endif %}
     <div class="wg-actions">
       {% if not show_import %}{% include "panel/download.html" %}{% endif %}
-      <form method="post" action="{% url 'wg_action' router.pk 'refresh' %}">{% csrf_token %}<button class="secondary">Проверить туннель</button></form>
+      {% if connections|length <= 1 and not wg_connection.wg_setup_started and live.step != "password" and live.step != "token" %}
+        {% include "panel/check.html" with origin="router" %}
+      {% endif %}
       <a class="secondary button-link" href="{% url 'wg_access' router.pk %}">{% if wg_connection.status == "offline" and wg_connection.endpoint|slice:":7" == "http://" %}Перейти на HTTPS{% else %}Доступ к роутеру{% endif %}</a>
       {% if wg_connection %}{% include "panel/connection_delete.html" with connection=wg_connection %}{% endif %}
     </div>
     <details class="action-fold" id="wg-management"><summary>Управление туннелем</summary>
     <div class="wg-actions">
+      {% if wg_connection or connections %}<form method="post" action="{% url 'wg_action' router.pk 'refresh' %}">{% csrf_token %}<button class="secondary">Проверить туннель</button></form>{% endif %}
       {% if peer.enabled %}
         <form method="post" action="{% url 'wg_action' router.pk 'disable' %}" onsubmit="return window.confirm('Отключить туннель?')">{% csrf_token %}<button class="secondary" name="confirm" value="disable">Отключить</button></form>
       {% else %}

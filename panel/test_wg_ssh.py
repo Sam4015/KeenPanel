@@ -143,6 +143,89 @@ class SSHTests(TestCase):
             self.assertEqual(cli.logins, [("admin", "test-password")])
             self.assertEqual(cli.commands, [b"show acme\r\n"])
 
+    def test_port_warms_up_before_one_authorized_ssh_login(self):
+        c = self.create(wg_http="on")
+        path = f"/routers/{c.router_id}/"
+        with router_pair() as (http, tls):
+            class SlowStart(wg_transport.device_socket):
+                def connect(self, address):
+                    if address[1] == 22:
+                        raise TimeoutError
+                    super().connect(address)
+
+            with patch("panel.wg_transport.device_socket", SlowStart), patch(
+                    "panel.wg_transport.http_challenge", side_effect=wg_transport.HTTPPolicyDenied()), patch(
+                    "panel.wg_transport.public_tls_name", return_value=None):
+                tick()
+                c.refresh_from_db()
+                self.assertEqual(c.wg_retries, 1)
+                self.assertTrue(c.wg_ssh_once)
+                self.assertFalse(PanelEvent.objects.filter(level="warning").exists())
+                page = self.client.get(path, secure=True)
+                self.assertContains(page, "Ждём ответа SSH")
+                self.assertNotContains(page, "Проверить повторно")
+                self.assertNotContains(page, "Порт 22 не ответил")
+            with router_cli() as (cli, _):
+                Connection.objects.update(wg_retry_at=timezone.now() - timedelta(seconds=1))
+                tick()
+                tick()
+                call_command("wg_check")
+                c.refresh_from_db()
+                self.assertEqual(c.endpoint, f"https://{NAME}:443")
+                self.assertEqual(c.status, "online")
+                self.assertEqual(len(cli.logins), 1)
+                self.assertFalse(c.wg_ssh_once or c.wg_retry_at or http.destinations)
+                hero = self.client.get(path, secure=True).content.decode().split('class="card hero">')[1].split('</section>')[0]
+                self.assertIn("Открыть Keenetic", hero)
+                self.assertNotIn("Проверить", hero)
+
+    def test_permanently_closed_port_exhausts_setup_once(self):
+        c = self.create()
+        attempts = []
+        with router_pair():
+            class Closed(wg_transport.device_socket):
+                def connect(self, address):
+                    if address[1] == 22:
+                        attempts.append(address)
+                        raise ConnectionRefusedError
+                    super().connect(address)
+
+            with patch("panel.wg_transport.device_socket", Closed):
+                for _ in range(4):
+                    tick()
+                    Connection.objects.filter(wg_retry_at__isnull=False).update(
+                        wg_retry_at=timezone.now() - timedelta(seconds=1))
+                Connection.objects.update(checked_at=timezone.now() - timedelta(minutes=181))
+                call_command("wg_check")
+                c.refresh_from_db()
+                self.assertEqual(len(attempts), 4)
+                self.assertFalse(c.wg_ssh_once or c.wg_setup_started)
+                self.assertEqual(PanelEvent.objects.filter(level="warning").count(), 1)
+
+    def test_first_verified_link_resumes_stalled_profile_without_ssh(self):
+        c = self.create(wg_ssh="")
+        router = self.peer.router
+        with router_pair() as (http, tls), patch("panel.wg_ssh.read_name") as read, patch(
+                "panel.management.commands.check_panel_status.probe_panel", return_value=True):
+            tick()
+            c.refresh_from_db()
+            self.assertEqual(c.diagnostic_message, wg_transport.SNI_REQUIRED)
+            router.owner.panels.create(router=router, kind="extra", domain=NAME)
+            call_command("check_panel_status")
+            c.refresh_from_db()
+            self.assertIsNone(c.wg_setup_started)
+            router.owner.panels.create(router=router, kind="router", domain=NAME)
+            call_command("check_panel_status")
+            tick()
+            c.refresh_from_db()
+            self.assertEqual(c.status, "online")
+            count = len(tls.requests)
+            call_command("check_panel_status")
+            tick()
+            self.assertEqual(len(tls.requests), count)
+            self.assertFalse(http.destinations)
+            read.assert_not_called()
+
     def test_non_cli_prompt_receives_no_command(self):
         c = self.create()
         with router_pair() as (http, tls), router_cli(native=False) as (cli, destinations):

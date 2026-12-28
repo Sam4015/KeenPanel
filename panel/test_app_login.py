@@ -56,6 +56,21 @@ class AppLoginTests(TransactionTestCase):
                 self.assertTrue(self.ticket(app)[1])
             read.assert_not_called()
 
+    def test_only_new_managed_app_waits_for_first_health_result(self):
+        app = self.create()
+        self.peer.firewall_enabled = True
+        self.peer.save()
+        url = f"{self.path}{app.pk}/open/"
+        options = dict(secure=True, HTTP_HOST=CONFIG["WG_PANEL_HOST"])
+        opening = self.client.post(url, **options)
+        self.assertContains(opening, "Ждём настройки доступа")
+        self.assertContains(opening, self.path + "status/")
+        self.assertContains(opening, "form.submit()", count=1)
+        self.assertNotContains(opening, PASSWORD)
+        app.checked_at = timezone.now()
+        app.save()
+        self.assertNotContains(self.client.post(url, **options), "Ждём настройки доступа")
+
     def test_entry_button_on_all_owner_pages_and_no_exposure_to_others(self):
         app = self.create(name="My service")
         path = f"{self.path}{app.pk}/open/"

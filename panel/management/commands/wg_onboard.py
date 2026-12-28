@@ -31,6 +31,11 @@ def tick():
             continue
         try:
             refresh_connection(c, scheduled=True)
+            if not c.wg_setup_started and c.wg_peer.firewall_enabled and c.wg_peer.apps.exists():
+                # A completed login has just reconciled the app rules.
+                # Apps with independent access may work even if RCI failed.
+                from panel.wg_health import enqueue_checks
+                enqueue_checks(c.wg_peer_id)
         except Exception as error:
             logger.warning("Initial check %s failed (%s)", c.pk, type(error).__name__)
             # Do not keep attempting a login every second after an

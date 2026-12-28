@@ -54,7 +54,7 @@
         </select><svg><use href="#i-down"/></svg></label>
         {% else %}<span class="route-label">{{ routes.0.label }}</span>{% endif %}
       </div>
-        {% if setup_wg and wg_connection.wg_setup_started and peer.handshake %}
+        {% if wg_connection.wg_setup_started and peer.handshake %}
           {% include "panel/wg_progress.html" %}
         {% endif %}
       {% elif not show_import %}
@@ -93,10 +93,10 @@
       {% endif %}
       {% if wg_connection.status == "online" %}
         <small class="centered">Управление · {% if wg_connection.endpoint|slice:":5" == "https" %}HTTPS{% else %}HTTP{% endif %} через AmneziaWG · IP туннеля {{ peer.ip }}{% if routes.0.app.login_mode == "router_auto" %} · Автовход включён{% elif routes.0.app %} · Вход вручную{% endif %}</small>
-      {% elif guide and routes %}
+      {% elif guide and routes and not wg_connection.wg_setup_started %}
         {% include "panel/wg_guide.html" with on_card=True %}
       {% endif %}
-      {% if pairing %}
+      {% if pairing and not wg_connection.wg_retry_at %}
         {% if setup_wg %}
           <form method="post" action="{% url 'wg_access' router.pk %}" hidden
                 data-wg-pair="{{ pairing.fingerprint }}" data-vpn="{{ pairing.ip }}">
@@ -114,12 +114,12 @@
         <small class="wg-rule-result" data-live="rules">{{ live.fields.rules }}</small>
       {% endif %}
       <div class="between check-row">
-        {% if connections|length > 1 or routes or not wg_connection.wg_setup_started and live.step != "password" and live.step != "token" %}
+        {% if connections|length > 1 or not peer %}
           {% include "panel/check.html" with origin="router" %}
         {% endif %}
         <small data-live="checked">{% if peer %}{{ live.fields.checked }}{% elif checked %}Проверено {{ checked.checked_at|date:"d.m H:i" }}{% endif %}</small>
       </div>
-      <small class="warning" data-live-partial{% if not partial or guide %} hidden{% endif %}>Часть подключений недоступна</small>
+      <small class="warning" data-live-partial{% if not partial or guide or wg_connection.wg_retry_at %} hidden{% endif %}>Часть подключений недоступна</small>
     </section>
     {% include "panel/app_launcher.html" %}
     <section class="card channels" id="channels" aria-label="Диагностика подключений">

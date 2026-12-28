@@ -338,6 +338,8 @@ def panel_access_edit(request, pk, panel_pk):
         initial={"name": access.name or access.domain},
     )
     if request.method == "POST" and form.is_valid():
+        if {"domain", "kind"} & set(form.changed_data):
+            access.status, access.checked_at = PanelLink.Status.UNKNOWN, None
         form.save()
         return redirect("clients")
     return render(request, "panel/form.html", {
@@ -818,8 +820,10 @@ def panels_edit(request):
                 lookup = {"owner": request.user, "kind": kind, "router": linked_router}
                 item = PanelLink.objects.filter(**lookup).first()
                 if item:
-                    item.domain = domain
-                    item.save(update_fields=["domain"])
+                    if item.domain != domain:
+                        item.domain = domain
+                        item.status, item.checked_at = PanelLink.Status.UNKNOWN, None
+                        item.save(update_fields=["domain", "status", "checked_at"])
                 else:
                     PanelLink.objects.create(**lookup, domain=domain, name=domain[:100])
             else:

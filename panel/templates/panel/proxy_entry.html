@@ -23,7 +23,41 @@
   <script>
     // The ticket is single-use. A second submit cancels a slow sign-in.
     const form = document.forms[0];
+    {% if waiting_app %}
+    // Check only cached status. Never retry a ticket, password or router request.
+    async function openWhenReady() {
+      const status = document.querySelector("[role=status]");
+      status.textContent = "Ждём настройки доступа к приложению…";
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 20000);
+      try {
+        while (!controller.signal.aborted) {
+          const response = await fetch("{% url 'wg_app_statuses' waiting_app.peer.router_id %}", {
+            mode: "same-origin", cache: "no-store", redirect: "error", signal: controller.signal
+          });
+          if (!response.ok) break;
+          const {apps} = await response.json();
+          const app = apps.find(item => item.id === {{ waiting_app.pk }});
+          if (!app) {
+            status.textContent = "Приложение удалено.";
+            document.querySelector("progress").hidden = true;
+            return;
+          }
+          if (app.status !== "unknown") break;
+          await new Promise(resolve => setTimeout(resolve, 1000));
+        }
+      } catch {
+        // A polling failure must not block an otherwise reachable service.
+      } finally {
+        clearTimeout(timer);
+      }
+      status.textContent = "Открываем приложение через AmneziaWG…";
+      form.submit();
+    }
+    openWhenReady();
+    {% else %}
     form.submit();
+    {% endif %}
     window.addEventListener("pageshow", event => {
       if (event.persisted) {
         document.querySelector("progress").hidden = true;

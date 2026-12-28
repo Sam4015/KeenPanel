@@ -52,6 +52,10 @@ class StepError(Exception):
     """Only allow panel-defined codes out of a failed SSH exchange."""
 
 
+class PortUnavailable(StepError):
+    """TCP connect failed before an SSH session could start."""
+
+
 @contextmanager
 def step(code):
     try:
@@ -173,8 +177,10 @@ def read_name(connection, current):
     # by its unique AmneziaWG key. No LAN, DNS, shell arguments, local keys or agent.
     with wg_transport.device_socket(peer.ip if settings.WG_LAN_SLOTS else None) as sock:
         sock.settimeout(2)
-        with step("transport"):
+        try:
             sock.connect((peer.ip, 22))
+        except (ConnectionRefusedError, TimeoutError) as exc:
+            raise PortUnavailable("timeout" if isinstance(exc, TimeoutError) else "refused") from None
         deadline = Timer(9, stop, args=(sock,))
         deadline.daemon = True
         deadline.start()
@@ -215,6 +221,7 @@ def discover(connection):
     # not re-submit a router password to SSH, even if a worker crashes.
     if not current.filter(wg_ssh_once=connection.wg_ssh_once).update(wg_ssh_once=""):
         raise OSError("Stale SSH permission")
+    grant = connection.wg_ssh_once
     connection.wg_ssh_once = ""
     name = None
     current = current.filter(wg_ssh_once="")
@@ -224,6 +231,10 @@ def discover(connection):
         result = "found" if name else "missing"
     except StepError as exc:
         result = exc.args[0]
+        if isinstance(exc, PortUnavailable):
+            # Only next_check can carry this over, together with a scheduled
+            # first-contact retry. A crash or any later error fails closed.
+            connection._unused_ssh_grant = grant
     if not current.update(wg_ssh_result=result):
         raise OSError("Stale onboarding")
     connection.wg_ssh_result = result

@@ -117,6 +117,9 @@ def live_status(peer, connections):
     if wg:
         rci = {"unknown": "Ожидает проверки", "offline": "Недоступен"}.get(wg.status, wg.get_status_display())
     step = stage(peer, wg)
+    if step == "retry":
+        rci = "Подключаем…"
+
     # Refresh action forms when a diagnosis changes, even offline -> offline.
     # Never include credentials, certificate names or keys in public status data.
     revision = (step, wg.pk if wg else None, wg.wg_retries if wg else None,
@@ -126,7 +129,7 @@ def live_status(peer, connections):
         "step": step, "revision": sha256(repr(revision).encode()).hexdigest()[:20],
         "tunnel": tunnel, "tunnel_label": "Онлайн" if tunnel == "online" else detail,
         "state": state, "label": "VPN онлайн" if state == "online" and not online else state.label,
-        "partial": state == "online" and any(c.status == "offline" for c in connections),
+        "partial": state == "online" and any(c.status == "offline" and not c.wg_retry_at for c in connections),
         "connections": {str(c.pk): {"status": c.status, "label": c.get_status_display()} for c in connections},
         "joined": bool(peer.handshake),
         "fields": {

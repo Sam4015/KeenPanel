@@ -29,13 +29,20 @@ def login_lock(peer_id):
 
 
 def next_check(connection, transient):
+    from .wg_transport import SNI_MESSAGES
+    grant = connection.__dict__.pop("_unused_ssh_grant", None)
     if not connection.wg_setup_started:
         return {}
     if connection.status == "unknown":
         return {}
     n = connection.wg_retries
-    if transient and connection.status == "offline" and n < len(RETRIES):
-        return {"wg_retry_at": timezone.now() + timedelta(seconds=RETRIES[n]), "wg_retries": n + 1}
+    retry_ssh = (grant and connection.wg_tls_pin == "pending"
+                 and connection.diagnostic_message in SNI_MESSAGES)
+    if (transient or retry_ssh) and connection.status == "offline" and n < len(RETRIES):
+        fields = {"wg_retry_at": timezone.now() + timedelta(seconds=RETRIES[n]), "wg_retries": n + 1}
+        if retry_ssh:
+            fields["wg_ssh_once"] = grant
+        return fields
     return {"wg_setup_started": None, "wg_retry_at": None, "wg_retries": 0, "wg_ssh_once": ""}
 
 

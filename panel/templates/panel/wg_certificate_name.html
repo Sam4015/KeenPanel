@@ -23,6 +23,7 @@
     </form>
   </details>
 {% endif %}
+{% if can_ssh %}<details class="access-help"{% if domain_form.is_bound %} open{% endif %}><summary>Указать имя вручную</summary>{% endif %}
 <form method="post" class="form-card">{% csrf_token %}
   {% if replace_login %}
     <strong>Проверьте логин и пароль для этого имени.</strong>
@@ -54,3 +55,4 @@
     <p>В консоли роутера на странице <b>/a</b> выполните <b>show acme</b> и вставьте ответ в поле выше.</p>
   </details>
 {% endif %}
+{% if can_ssh %}</details>{% endif %}

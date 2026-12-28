@@ -57,7 +57,7 @@ def _background(task, *args):
     try:
         task(*args)
     except Exception:
-        log.error("Background task failed for peer id=%s", args[0])
+        log.error("Background task failed for peer id=%s", args[0] if args else "hub")
     finally:
         _capacity.release()
         connections.close_all()

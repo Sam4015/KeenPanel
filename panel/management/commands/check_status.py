@@ -644,6 +644,8 @@ def refresh_connection(connection, *, manual_https=False, scheduled=False):
 
 def _refresh(connection, manual_https, paired_name=None, *, scheduled=False):
     checked_session = {}
+    was_retrying = bool(connection.wg_retry_at)
+    previous_check = connection.checked_at
     previous_status = connection.status
     was_online = previous_status == Connection.Status.ONLINE
     previous_endpoint = connection.endpoint
@@ -665,12 +667,18 @@ def _refresh(connection, manual_https, paired_name=None, *, scheduled=False):
         )
         if "wg_https_misses" in fields:
             current = current.filter(wg_https_last_try=connection.wg_https_last_try)
+        if fields.get("wg_ssh_once"):
+            current = current.filter(wg_setup_started=connection.wg_setup_started,
+                                     wg_retry_at=connection.wg_retry_at, wg_ssh_once="",
+                                     checked_at=previous_check, wg_ssh_result=connection.wg_ssh_result,
+                                     wg_peer__enabled=True, wg_peer__registered=True)
         updated = current.update(**fields)
         if updated:
-            for field in ("wg_setup_started", "wg_retry_at", "wg_retries"):
+            for field in ("wg_setup_started", "wg_retry_at", "wg_retries", "wg_ssh_once"):
                 if field in fields:
                     setattr(connection, field, fields[field])
-        if updated and (previous_status != connection.status or previous_endpoint != connection.endpoint):
+        if updated and not connection.wg_retry_at and (
+                was_retrying or previous_status != connection.status or previous_endpoint != connection.endpoint):
             from panel.notifications import record
             name = connection.router.name
             if connection.status == "online":

@@ -148,6 +148,21 @@ class FirewallTests(TestCase):
         link.save()
         self.assertEqual(self.client.get(url, secure=True).status_code, 404)
 
+    def test_tunnel_cidr_and_manual_ssh_do_not_block_app_rules(self):
+        self.devices[0] = dict(WG, address=VPN + "/32")
+        self.rows[0] = dict(RULE, destination=VPN, **{"destination-port": "22"})
+        manual = self.rows[0].copy()
+        self.app(2222)
+        self.app(2000)
+        self.toggle()
+        self.sync()
+        self.assertEqual(set(self.peer.permits.values_list("port", flat=True)), {2222, 2000})
+        self.assertEqual(self.rows[0], manual)
+        self.devices.append(dict(WG, id="Wireguard2"))
+        self.app(3000)
+        self.assertIn("единственный интерфейс", self.sync())
+        self.assertFalse(self.peer.permits.filter(port=3000).exists())
+
     def test_discovered_home_application_needs_current_rci_confirmation(self):
         from .management.commands.check_status import normalize_interfaces
         home = "192.168.42.254"

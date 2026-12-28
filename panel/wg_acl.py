@@ -142,17 +142,21 @@ class RouterACL:
         self.opener = opener or connection_opener(peer.rci, purpose=(
             "Отзыв правил при удалении" if peer.deleting else "Сверка правил межсетевого экрана"))
         records = _interface_records(self.request("show/interface"))
-        devices = [r.get("id") or r.get("interface-name") for r in records if r.get("address") == peer.ip]
-        if len(devices) != 1 or not re.fullmatch(r"Wireguard[0-9]{1,5}", devices[0] or "", re.I | re.ASCII):
-            raise FirewallError("Не найден единственный интерфейс AmneziaWG с VPN IP роутера.")
-        self.device = devices[0]
-        self.management = (url.hostname, url.port)
+        devices = []
         self.addresses = []
         for record in records:
             try:
-                self.addresses.append(str(IPv4Interface(str(record.get("address"))).ip))
+                address = str(IPv4Interface(str(record.get("address"))).ip)
             except ValueError:
                 continue
+            self.addresses.append(address)
+            if address == peer.ip:
+                devices.append(record.get("id") or record.get("interface-name") or record.get("interface_name"))
+        if (len(devices) != 1 or not isinstance(devices[0], str)
+                or not re.fullmatch(r"Wireguard[0-9]{1,5}", devices[0], re.I | re.ASCII)):
+            raise FirewallError("Не найден единственный интерфейс AmneziaWG с VPN IP роутера.")
+        self.device = devices[0]
+        self.management = (url.hostname, url.port)
         self.peer = peer
         self.state = self.snapshot()
 

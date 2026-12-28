@@ -76,7 +76,7 @@
             <input type="hidden" name="check_https" value="1">
             <button type="submit" class="secondary wide"><svg aria-hidden="true"><use href="#i-reload"/></svg>{% if wg_connection.wg_https_paused %}Проверить HTTPS вручную{% else %}Проверить HTTPS сейчас{% endif %}</button>
           </form>
-        {% elif saved and not need_domain %}
+        {% elif saved and not need_domain and wg_connection.status != "online" and not wg_connection.wg_setup_started %}
           <form method="post">{% csrf_token %}
             <button class="secondary wide" name="access" value="reuse">Проверить HTTPS</button>
           </form>

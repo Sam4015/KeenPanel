@@ -1,7 +1,3 @@
 {% if wg_connection.ssh_notice %}
-  <strong>Последняя попытка SSH</strong>
   <small>{{ wg_connection.ssh_notice }}</small>
-  {% if wg_connection.wg_ssh_result != "found" %}
-    <small>Кнопка «Проверить повторно» проверяет RCI без нового входа по SSH. Не открывайте SSH из интернета.</small>
-  {% endif %}
 {% endif %}

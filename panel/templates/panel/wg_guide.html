@@ -1,14 +1,20 @@
 <div class="wg-guide" data-guide>
-  {% include "panel/wg_ssh_result.html" %}
-  {% if guide.sni and guide.tried_http %}
+  {% if on_card and guide.sni %}
+    <strong>Для HTTPS нужно имя сертификата</strong>
+    {% if wg_connection.ssh_notice %}
+      {% include "panel/wg_ssh_result.html" %}
+    {% elif guide.denied %}
+      <small>Для входа нужен домен роутера. Роутер запретил HTTP через туннель. Пароль RCI ещё не проверялся.</small>
+    {% else %}
+      <small>Роутер запрашивает домен до входа. Можно оставить режим «Только HTTPS».</small>
+    {% endif %}
+    <a class="secondary wide" href="{% url 'wg_access' router.pk %}?edit=name">Настроить доступ</a>
+  {% elif guide.sni and guide.tried_http %}
     <strong>Для HTTPS нужно имя сертификата</strong>
     {% if guide.denied %}
       <small>HTTP через AmneziaWG запрещён. Вход в RCI ещё не проверялся.</small>
     {% else %}
       <small>Роутер не сообщил имя до входа. Подключиться по HTTP не удалось.</small>
-    {% endif %}
-    {% if on_card %}
-      <small><a href="{% url 'wg_access' router.pk %}?edit=name">Получить имя через SSH или указать вручную</a>. Можно оставить режим «Только HTTPS».</small>
     {% endif %}
   {% elif guide.denied %}
     <strong>Роутер запретил HTTP через туннель</strong>
@@ -44,9 +50,7 @@
       </form>
     </details>
   {% endif %}
-  {% if on_card %}
-    {% if not guide.sni or not guide.tried_http %}
-      <a class="secondary wide" href="{% url 'wg_access' router.pk %}">{% if guide.sni %}Получить имя через SSH или указать вручную{% else %}Другие настройки доступа{% endif %}</a>
-    {% endif %}
+  {% if on_card and not guide.sni and guide.tried_http %}
+    <a class="secondary wide" href="{% url 'wg_access' router.pk %}">Другие настройки доступа</a>
   {% endif %}
 </div>

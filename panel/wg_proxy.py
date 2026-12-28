@@ -162,6 +162,16 @@ class ProbeResult:
         return self.online
 
 
+def unreachable_app(app):
+    if app.peer.firewall_enabled and app.login_mode not in ROUTER_MODES:
+        rci = getattr(app.peer, "rci", None)
+        if not rci or rci.wg_tls_pin == "pending":
+            return "Нет ответа за 6 секунд. Панель сможет настроить правило приложения после подключения RCI."
+        if app.peer.firewall_checked_at is None:
+            return "Нет ответа за 6 секунд. Настройка правил ещё не завершена."
+    return "Нет ответа за 6 секунд. Проверьте туннель и правила доступа."
+
+
 async def probe(app):
     """Check reachability without sending credentials or following redirects."""
     if not app.peer.enabled:
@@ -184,7 +194,7 @@ async def probe(app):
                     return ProbeResult(False, f"Приложение вернуло HTTP {code}.")
                 return ProbeResult(True)
     except asyncio.TimeoutError:
-        return ProbeResult(False, "Нет ответа за 6 секунд. Проверьте туннель и правила доступа.")
+        return ProbeResult(False, await sync_to_async(unreachable_app)(app))
     except ssl.SSLCertVerificationError:
         return ProbeResult(False, "Не удалось проверить сертификат HTTPS для этого адреса.")
     except ssl.SSLError:

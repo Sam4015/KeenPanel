@@ -854,7 +854,15 @@ def app_edit(request, pk, app_pk=None):
                 form.save()
                 if preset == "keenetic":
                     Connection.objects.filter(wg_peer=peer).update(wg_quick_login=False)
-                apps_changed(request, peer, app.pk, old_lan=old_lan)
+                if (not app_pk and preset != "keenetic" and peer.firewall_enabled
+                        and wg_setup.resume_sni(peer)):
+                    # The first RCI worker will apply the rules with its own
+                    # session. Do not race it with a second firewall login.
+                    pending(peer)
+                    if app.lan_ip and app.lan_ip != settings.WG_LAN_IP:
+                        transaction.on_commit(lambda: enqueue(synchronize))
+                else:
+                    apps_changed(request, peer, app.pk, old_lan=old_lan)
             if quick:
                 return redirect(reverse("router", args=[pk]) + "#apps")
             return redirect("router", pk=pk)
@@ -953,4 +961,6 @@ def open_app(request, app):
         expires=timezone.now() + timedelta(seconds=45))
     return render(request, "panel/proxy_entry.html", {
         "host": f"{grant.host_id.hex}.{settings.WG_PROXY_DOMAIN}", "ticket": ticket,
+        "waiting_app": app if (not app.checked_at and app.peer.firewall_enabled
+                               and app.login_mode not in ROUTER_MODES) else None,
     })

@@ -98,6 +98,44 @@ class OnboardingTests(TestCase):
         self.assertEqual(c.wg_https_misses, 0)
         self.assertContains(self.client.get(self.path, secure=True), "Проверить повторно")
 
+    @override_settings(WG_LAN_SLOTS=2, WG_LAN_IP="192.168.1.1")
+    def test_app_after_http_policy_change_resumes_setup_then_checks_service(self):
+        from .test_wg_upgrade import NAME, router_pair
+        from .wg_transport import SNI_HTTP_DENIED
+        self.create()
+        Connection.objects.update(status="offline", diagnostic_message=SNI_HTTP_DENIED,
+                                  wg_setup_started=None, checked_at=timezone.now())
+        data = dict(name="HydraRoute", scheme="http", login_mode="manual", port="2000")
+        with router_pair() as (http, tls), patch("panel.wg_ssh.read_name") as ssh, patch(
+                "panel.wg_health.enqueue_checks") as checks:
+            page = self.client.post(self.path + "wg/apps/add/", data, secure=True)
+            self.assertEqual(page.status_code, 302)
+            self.assertTrue(Connection.objects.get().wg_setup_started)
+            tick()
+            c = Connection.objects.get()
+            self.assertEqual((c.status, c.endpoint), ("online", f"https://{NAME}:443"))
+            self.assertIn("/rci/show/acme", [path for path, _ in http.requests])
+            self.firewall.assert_called_once()
+            self.assertIsNotNone(self.firewall.call_args.kwargs["opener"])
+            checks.assert_called_once_with(self.peer.pk)
+            ssh.assert_not_called()
+            self.assertEqual(self.peer.apps.get().port, 2000)
+            count = len(tls.requests)
+            self.client.post(self.path + "wg/apps/add/", dict(data, name="AWG Manager", port=2222), secure=True)
+            tick()
+            self.assertEqual(len(tls.requests), count)
+
+    def test_new_app_does_not_override_auth_errors_or_http_opt_out(self):
+        from .wg_setup import resume_sni
+        from .wg_transport import SNI_HTTP_DENIED
+        self.create()
+        for detail, http, ssh in [(WG_LOGIN_REFUSED, True, ""), (SNI_HTTP_DENIED, False, ""),
+                                  (SNI_HTTP_DENIED, True, "auth")]:
+            Connection.objects.update(status="offline", diagnostic_message=detail, wg_auto_http=http,
+                                      wg_setup_started=None, checked_at=timezone.now(), wg_ssh_result=ssh)
+            self.assertFalse(resume_sni(WireGuardPeer.objects.get()))
+            self.assertIsNone(Connection.objects.get().wg_setup_started)
+
     def test_password_correction_keeps_authorized_fallback_and_validates_before_save(self):
         self.create()
         with tls_router(plain=True) as server:
