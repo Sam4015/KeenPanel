@@ -58,6 +58,44 @@ class GatewayTests(TransactionTestCase):
             with self.assertRaises(web.HTTPBadGateway):
                 safe_location(route, "/", url)
 
+    def test_reuse_only_within_one_grant(self):
+        html = self.client.post(self.path, secure=True, HTTP_HOST=CONFIG["WG_PANEL_HOST"]).content.decode()
+        host = re.search('action="https://([^/]+)', html)[1]
+        ticket = re.search('name="ticket" value="([^"]+)"', html)[1]
+        async_to_sync(self.load_pages)([(self.host, self.ticket), (host, ticket)])
+
+    async def load_pages(self, grants):
+        sockets = []
+
+        async def service(request):
+            sockets.append(request.transport)
+            self.assertNotIn("Cookie", request.headers)
+            return web.Response(text="page", headers={"Set-Cookie": "sid=must-not-persist"})
+
+        server = web.Application()
+        server.router.add_get("/{path:.*}", service)
+        async with TestServer(server) as local, TestServer(application()) as gateway, ClientSession() as browser:
+            class LocalDial(socket.socket):
+                def connect(inner, destination):
+                    self.assertEqual(destination, ("10.77.0.2", 80))
+                    return super().connect((local.host, local.port))
+
+            with patch("panel.wg_proxy.device_socket", LocalDial):
+                for host, ticket in grants:
+                    headers = {"Host": host, "X-Forwarded-Proto": "https"}
+                    async with browser.post(gateway.make_url(ENTRY), data={"ticket": ticket},
+                                            headers=dict(headers, Origin="https://" + CONFIG["WG_PANEL_HOST"])) as entry:
+                        headers["Cookie"] = f"{AUTH}={entry.cookies[AUTH].value}"
+                    for path in ("/", "/style.css", "/app.js", "/icon.svg"):
+                        async with browser.get(gateway.make_url(path), headers=headers) as response:
+                            self.assertEqual(await response.text(), "page")
+                self.assertEqual(len(sockets), 8)
+                self.assertEqual(len(set(sockets)), 2)
+                self.assertIsNot(sockets[0], sockets[4])
+                await self.app.adelete()
+                self.assertEqual((await browser.get(gateway.make_url("/"), headers=headers)).status, 403)
+                self.assertEqual(len(sockets), 8)
+
     def test_real_http_and_websocket(self):
         async_to_sync(self.exchange)(True)
 

@@ -7,6 +7,7 @@ import hashlib
 import json
 import re
 import secrets
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import timedelta
 from http.cookies import SimpleCookie, CookieError
@@ -29,6 +30,8 @@ from .wg_transport import ROUTER_MODES, app_target, device_socket, fingerprint
 from .wireguard import HubError
 from .wg_views import proxy_enabled
 
+IDLE = web.AppKey("idle_upstreams", dict)
+MAX_IDLE = 32
 AUTH = "__Host-keen"
 APP = "__Host-up-"
 ENTRY = "/.keen-entry"
@@ -65,7 +68,8 @@ def authorize(host_id, token, issue=None):
     if not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
         return None
     now = timezone.now()
-    grant = ProxyGrant.objects.select_related("app__peer__router__owner", "session").filter(
+    grant = ProxyGrant.objects.select_related(
+        "app__peer__router__owner", "app__peer__router__wireguardlease", "session").filter(
         host_id=host_id, expires__gt=now, redeemed=issue is None, session__expire_date__gt=now,
         digest=hashlib.sha256(token.encode()).hexdigest()).first()
     if grant is None or grant.app.peer.deleting:
@@ -154,9 +158,40 @@ def client(peer_ip, pin=""):
         return device_socket(peer_ip) if settings.WG_LAN_SLOTS else device_socket()
 
     options = {"ssl": RouterFingerprint(bytes.fromhex(pin))} if pin else {}
-    connector = TCPConnector(socket_factory=connect, use_dns_cache=False, resolver=PeerResolver(peer_ip), **options)
+    connector = TCPConnector(socket_factory=connect, use_dns_cache=False, resolver=PeerResolver(peer_ip),
+                             keepalive_timeout=5, **options)
     return ClientSession(connector=connector, trace_configs=[trace], cookie_jar=DummyCookieJar(), auto_decompress=False,
                          timeout=ClientTimeout(total=60, sock_connect=6), trust_env=False)
+
+
+@asynccontextmanager
+async def page_client(request, route):
+    """Reuse only an idle transport from this grant, never cookies or authorization."""
+    idle = request.app[IDLE]
+    key = (route.host_id, route.peer_ip, route.upstream, route.pin)
+    # A login always starts fresh. Only safe reads may borrow a connection.
+    read_only = request.method in ("GET", "HEAD")
+    upstream = idle.pop(key, None) if read_only else None
+    if upstream is None:
+        upstream = client(route.peer_ip, route.pin)
+    try:
+        yield upstream
+    except BaseException:
+        await upstream.close()
+        raise
+    # Parallel requests do not queue or share in-flight connections.
+    if key in idle or not (read_only or request.raw_path == ENTRY):
+        await upstream.close()
+    else:
+        idle[key] = upstream
+        if len(idle) > MAX_IDLE:
+            await idle.pop(next(iter(idle))).close()
+
+
+async def close_clients(app):
+    idle = app[IDLE]
+    await asyncio.gather(*(upstream.close() for upstream in idle.values()))
+    idle.clear()
 
 
 @dataclass(frozen=True)
@@ -261,7 +296,7 @@ def set_cookies(response, upstream):
 
 async def exchange(request, route, path, headers):
     body = await request.read()
-    async with client(route.peer_ip, route.pin) as upstream:
+    async with page_client(request, route) as upstream:
         async with upstream.request(request.method, URL(route.upstream + path, encoded=True),
                                     headers=headers, data=body or None, allow_redirects=False) as result:
             if result.status == 101:
@@ -345,17 +380,16 @@ async def entry(request, host_id):
               '<meta name="viewport" content="width=device-width,initial-scale=1">'
               '<title>Подключение</title>'
               f'<style>html{{background:{background}}}'
-              'progress{display:block;width:100%;height:4px;accent-color:#1476c9;'
-              'animation:show 0s .6s backwards}@keyframes show{from{opacity:0}}body{margin:0}</style>'
+              'progress{display:block;width:100%;height:4px;accent-color:#1476c9}body{margin:0}</style>'
               '<script>location.replace("/")</script>'
               '<noscript><meta http-equiv="refresh" content="0;url=/"></noscript>'
               '</head><body><progress aria-label="Подключение"></progress></body></html>'),
         content_type="text/html", headers=SECURITY,
     )
     if route.mode in SESSION_MODES:
-        async with client(route.peer_ip, route.pin) as upstream:
+        async with page_client(request, route) as upstream:
             values = await login(upstream, route, response)
-        await save_session(host_id, values)
+            await save_session(host_id, values)
     response.set_cookie(AUTH, token, secure=True, httponly=True, samesite="Strict", max_age=900, path="/")
     return response
 
@@ -418,5 +452,7 @@ async def dispatch(request):
 
 def application():
     app = web.Application(client_max_size=MAX_BODY, handler_args={"auto_decompress": False})
+    app[IDLE] = {}
+    app.on_cleanup.append(close_clients)
     app.router.add_route("*", "/{tail:.*}", gateway)
     return app

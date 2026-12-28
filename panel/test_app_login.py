@@ -504,10 +504,12 @@ class AppLoginTests(TransactionTestCase):
     async def exercise(self, app, host, ticket, failure=None):
         mode = app.login_mode
         requests = []
+        transports = []
         login_path = "/login" if mode == "hydra" else "/api/auth/login"
         origin = "https://" + host
 
         async def service(req):
+            transports.append(req.transport)
             requests.append((req.path, req.headers, req.cookies))
             if req.path == login_path:
                 if failure == "redirect":
@@ -590,7 +592,10 @@ class AppLoginTests(TransactionTestCase):
                 headers.update({"Cookie": f"{AUTH}={entry.cookies[AUTH].value}; __Host-up-sid=fake",
                                 "Authorization": "Basic wrong", "Origin": origin, "X-CSRF": "csrf-only"})
                 self.assertEqual((await browser.get(gateway.make_url("/"), headers=headers)).status, 200)
+                if mode != "basic":
+                    self.assertIs(transports[-1], transports[-2])  # Login and first page.
                 response = await browser.post(gateway.make_url("/api"), headers=headers)
+                self.assertIsNot(transports[-1], transports[-2])  # Writes always start fresh.
                 self.assertEqual(response.status, 200)
                 self.assertNotIn("hr-renewed", str(response.headers))
                 async with browser.ws_connect(gateway.make_url("/ws"), headers=headers) as ws:
