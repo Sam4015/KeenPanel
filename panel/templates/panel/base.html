@@ -4,8 +4,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Панель{% endblock %} · Keenetic</title>
-  <link rel="stylesheet" href="{% static 'panel/app.css' %}?v=wireguard-client-ui-17">
+  <title>{% block title %}Панель{% endblock %} · KeenWEBPANEL</title>
+  <meta name="theme-color" content="#ffffff">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="KeenPanel">
+  <link rel="manifest" href="{% url 'manifest' %}">
+  <link rel="icon" type="image/png" sizes="32x32" href="{% static 'panel/pwa/v1/favicon-32.png' %}">
+  <link rel="icon" type="image/svg+xml" sizes="any" href="{% static 'panel/pwa/v1/favicon.svg' %}">
+  <link rel="apple-touch-icon" sizes="180x180" href="{% static 'panel/pwa/v1/apple-touch-icon-180.png' %}">
+  <script src="{% static 'panel/pwa.js' %}?v=1" defer></script>
+  <link rel="stylesheet" href="{% static 'panel/app.css' %}?v=wireguard-client-ui-18">
   {% block styles %}{% endblock %}
   <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'light'}catch(e){}</script>
 </head>
@@ -14,7 +23,7 @@
 {% if user.is_authenticated %}
 <div class="app-frame">
   <aside class="sidebar">
-    <a class="brand" href="{% url 'overview' %}"><span class="brand-icon"><svg><use href="#i-router"/></svg></span>Keenetic<span>Control</span></a>
+    <a class="brand" href="{% url 'overview' %}"><img class="brand-icon" src="{% static 'panel/pwa/v1/icon-192.png' %}" alt="">Keen<span>WebPanel</span></a>
     {% include "panel/navigation.html" with nav_class="side-nav" %}
     <div class="profile"><span class="symbol">{{ user.username|first|upper }}</span><div>{{ user.username }}<small>Учётная запись</small></div></div>
   </aside>

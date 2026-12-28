@@ -8,7 +8,7 @@ def verify(source, app, database):
     files = ["manage.py", "settings.py", "wsgi.py", "requirements.txt",
              "deploy/wireguard/hub.py", "deploy/wireguard/awg2.py", "deploy/keenetic-traffic.service"]
     for path in (source / "panel").rglob("*"):
-        if path.is_file() and path.suffix in {".py", ".html", ".js", ".css"} and not path.name.startswith("test"):
+        if path.is_file() and path.suffix in {".py", ".html", ".js", ".css", ".png", ".svg"} and not path.name.startswith("test"):
             files.append(str(path.relative_to(source)))
     pairs = [(name, name) for name in files]
     pairs.extend((name, name.replace("panel/static/", "staticfiles/", 1))

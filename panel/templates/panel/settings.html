@@ -32,8 +32,21 @@
   <div class="card actions">
     <a href="{% url 'change_password' %}"><svg><use href="#i-lock"/></svg>Изменить пароль</a>
     <a href="{% url 'panels' %}"><svg><use href="#i-addapp"/></svg>Панели и домены</a>
+    <button data-install hidden type="button"><svg><use href="#i-install"/></svg>Установить приложение</button>
     <button data-theme-toggle type="button"><svg><use href="#i-theme"/></svg>Сменить тему</button>
     <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="danger-text"><svg><use href="#i-power"/></svg>Выйти из аккаунта</button></form>
   </div>
 </section>
+<dialog id="install-help" aria-labelledby="install-title">
+  <div class="client-dialog-head">
+    <h2 id="install-title">Установка KeenPanel</h2>
+    <button type="button" class="dialog-close" data-dismiss aria-label="Закрыть"><svg><use href="#i-close"/></svg></button>
+  </div>
+  <h3>Android</h3>
+  <p>В меню Chrome ⋮ выберите «Добавить на главный экран» → «Установить».</p>
+  <h3>iPhone и iPad</h3>
+  <p>В Safari нажмите «Поделиться» → «На экран Домой» → «Добавить».</p>
+  <h3>Компьютер</h3>
+  <p>В Chrome или Edge нажмите значок установки в адресной строке и подтвердите установку.</p>
+</dialog>
 {% endblock %}

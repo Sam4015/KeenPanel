@@ -1,8 +1,9 @@
 {% extends "panel/base.html" %}
+{% load static %}
 {% block title %}Вход{% endblock %}
 {% block content %}
 <section class="login-card card">
-  <div class="brand"><span class="brand-icon"><svg><use href="#i-router"/></svg></span>Keenetic<span>Control</span></div>
+  <div class="brand"><img class="brand-icon" src="{% static 'panel/pwa/v1/icon-192.png' %}" alt="">Keen<span>WebPanel</span></div>
   <h1>Вход в панель</h1><p class="muted">Управление роутерами и приложениями</p>
   <form method="post">{% csrf_token %}{{ form.non_field_errors }}
     <label>Логин{{ form.username }}</label>{{ form.username.errors }}
