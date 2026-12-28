@@ -6,13 +6,14 @@ from http.cookies import SimpleCookie
 from aiohttp import BasicAuth
 from cryptography.fernet import InvalidToken
 from django.views.decorators.debug import sensitive_variables
+from django.utils.crypto import constant_time_compare, salted_hmac
 from yarl import URL
 
 from .models import LocalApp
 from .secrets import decrypt_secret, encrypt_secret
 
 Mode = LocalApp.LoginMode
-SESSION_MODES = {Mode.AWG, Mode.AWG_ENTWARE, Mode.HYDRA, Mode.ROUTER_AUTO}
+SESSION_MODES = {Mode.AWG, Mode.AWG_ENTWARE, Mode.HYDRA, Mode.ROUTER_AUTO, Mode.WEB}
 
 
 class LoginError(Exception):
@@ -46,14 +47,48 @@ def seal_credentials(app, login, password):
     return encrypt_secret(json.dumps([binding(app), login, password]))
 
 
+def router_consent(peer, *context):
+    """Only a live, password-based RCI profile can supply an app password."""
+    from .wg_transport import router_autologin
+    if (peer.deleting or not peer.enabled or not peer.registered or not router_autologin(peer)
+            or peer.rci.status != "online"):
+        return ""
+    scope = [peer.router.owner_id, peer.router_id, peer.pk, peer.public, peer.ip,
+             peer.rci.pk, peer.rci.username, *context]
+    return salted_hmac("wg-app-router-consent-v1", json.dumps(scope), algorithm="sha256").hexdigest()
+
+
+def router_reference(app):
+    """A signed target reference, never a second copy of the router password."""
+    from .wireguard import HubError, application_lan
+    if app.login_mode not in (Mode.AWG, Mode.HYDRA, Mode.WEB):
+        return ""
+    try:
+        if app.lan_ip and application_lan(app.peer, confirmed_only=True) != app.lan_ip:
+            return ""
+    except HubError:
+        return ""
+    token = router_consent(app.peer, "saved", binding(app), app.name)
+    return "rci$" + token if token else ""
+
+
+def reference_valid(app):
+    return app.uses_router_password and constant_time_compare(app.encrypted_credentials, router_reference(app))
+
+
 @sensitive_variables()
 def credentials(app):
     try:
-        if app.login_mode == Mode.ROUTER_AUTO:
+        if app.uses_router_password and not reference_valid(app):
+            raise LoginError()
+        if app.login_mode == Mode.ROUTER_AUTO or app.uses_router_password:
             from .wg_transport import app_target
             app_target(app)
             rci = app.peer.rci
-            return rci.username, decrypt_secret(rci.password.removeprefix("fernet$"))
+            password = decrypt_secret(rci.password.removeprefix("fernet$"))
+            if not password:
+                raise LoginError()
+            return rci.username, password
         scope, login, password = json.loads(decrypt_secret(app.encrypted_credentials))
         if scope == binding(app) and login and password:
             return login, password
@@ -62,10 +97,10 @@ def credentials(app):
     raise LoginError()
 
 
-def session_cookies(host_id, ciphertext):
+def session_cookies(host_id, ciphertext, *, web=False):
     try:
         key, values = json.loads(decrypt_secret(ciphertext))
-        if key == host_id and isinstance(values, dict):
+        if key == host_id and (isinstance(values, dict) or (web and values in ("basic", "manual"))):
             return values
     except (InvalidToken, ValueError, TypeError):
         pass
@@ -164,6 +199,9 @@ async def router_login(client, route, response):
 
 @sensitive_variables()
 async def login(client, route, response):
+    if route.mode == Mode.WEB:
+        from .wg_web_login import web_login
+        return await web_login(client, route, response)
     if route.mode == Mode.ROUTER_AUTO:
         return await router_login(client, route, response)
     username, password = route.auth

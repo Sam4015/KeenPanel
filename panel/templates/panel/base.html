@@ -14,7 +14,7 @@
   <link rel="icon" type="image/svg+xml" sizes="any" href="{% static 'panel/pwa/v1/favicon.svg' %}">
   <link rel="apple-touch-icon" sizes="180x180" href="{% static 'panel/pwa/v1/apple-touch-icon-180.png' %}">
   <script src="{% static 'panel/pwa.js' %}?v=1" defer></script>
-  <link rel="stylesheet" href="{% static 'panel/app.css' %}?v=wireguard-client-ui-18">
+  <link rel="stylesheet" href="{% static 'panel/app.css' %}?v=wireguard-client-ui-19">
   {% block styles %}{% endblock %}
   <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'light'}catch(e){}</script>
 </head>
@@ -42,5 +42,5 @@
 </div>
 {% include "panel/create_dialog.html" with form=client_create_form %}
 {% endif %}
-<script src="{% static 'panel/app.js' %}?v=firmware-status-20261212-v8-client-ui-22" defer></script>
+<script src="{% static 'panel/app.js' %}?v=firmware-status-20261212-v8-client-ui-23" defer></script>
 </body></html>

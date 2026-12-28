@@ -311,6 +311,173 @@ class AppLoginTests(TransactionTestCase):
         self.assertFalse(self.peer.apps.exists())
         self.assertNotContains(self.client.get(self.path + "add/", secure=True), 'name="quick_app"')
 
+    def password_card(self, home="192.168.3.1"):
+        from .secrets import encrypt_secret
+
+        self.enterContext(patch("panel.wg_views.enqueue"))
+        rci = self.managed_card(home)
+        rci.username = "test-user"
+        rci.password = "fernet$" + encrypt_secret(PASSWORD)
+        rci.save()
+        return rci
+
+    @override_settings(WG_LAN_SLOTS=2)
+    def test_quick_switch_uses_current_credentials_for_each_explicit_target(self):
+        from .secrets import encrypt_secret
+
+        rci = self.password_card()
+        page = self.client.get(self.path + "add/", secure=True)
+        self.assertContains(page, 'name="router_password"', count=2)
+        self.assertNotRegex(page.content.decode(), r'name="router_password"[^>]* checked')
+        self.assertNotContains(page, rci.password)
+        self.assertNotContains(page, PASSWORD)
+        for option in self.quick_options():
+            url = self.path + "add/?preset=" + option["kind"]
+            saved = self.client.post(url, {"quick_app": option["token"], "router_password": option["consent"]},
+                                     secure=True)
+            self.assertEqual(saved.status_code, 302)
+            app = self.peer.apps.get(port=option["port"])
+            self.assertEqual(app.login_mode, option["kind"])
+            self.assertTrue(app.uses_router_password)
+            self.assertNotIn(rci.password, app.encrypted_credentials)
+            self.assertEqual(credentials(app), ("test-user", PASSWORD))
+            async_to_sync(self.exercise)(app, *self.ticket(app))
+        rci.password = "fernet$" + encrypt_secret("updated")
+        rci.save()
+        for app in LocalApp.objects.all():
+            self.assertEqual(credentials(app), ("test-user", "updated"))
+            app.port += 1
+            with self.assertRaises(LoginError):
+                credentials(app)
+        rci.username = "replacement"
+        rci.save()
+        with self.assertRaises(LoginError):
+            credentials(LocalApp.objects.first())
+
+    def test_stale_cross_app_and_token_only_consent_are_rejected(self):
+        rci = self.password_card()
+        awg, hydra = self.quick_options()
+        url = self.path + "add/?preset=awg"
+        self.client.post(url, {"quick_app": awg["token"], "router_password": hydra["consent"]}, secure=True)
+        rci.auth_method = "token"
+        rci.save()
+        self.assertNotContains(self.client.get(self.path + "add/", secure=True), 'name="router_password"')
+        self.client.post(url, {"quick_app": awg["token"], "router_password": awg["consent"]}, secure=True)
+        self.assertFalse(self.peer.apps.exists())
+
+    def shared_custom(self):
+        url = self.path + "add/?preset=custom"
+        form = self.client.get(url, secure=True).context["form"]
+        self.assertTrue(form.consent)
+        data = {"name": "Local service", "scheme": "http", "port": "8088", "lan_ip": ""}
+        result = self.client.post(url, dict(data, router_password=form.consent), secure=True)
+        self.assertEqual(result.status_code, 302)
+        app = self.peer.apps.get()
+        self.assertEqual(app.login_mode, "web")
+        self.assertTrue(app.uses_router_password)
+        return app, data
+
+    def test_custom_switch_target_change_manual_and_independent_credentials(self):
+        self.password_card()
+        app, data = self.shared_custom()
+        self.ticket(app)
+        url = f"{self.path}{app.pk}/"
+        page = self.client.get(url, secure=True)
+        self.assertContains(page, 'autocomplete="off" checked')
+        token = page.context["form"].consent
+        invalid = self.client.post(url, dict(data, router_password=token, port=8000), secure=True)
+        self.assertTrue(invalid.context["form"].errors)
+        app.refresh_from_db()
+        self.assertEqual(app.port, 8088)
+        self.assertEqual(credentials(app), ("test-user", PASSWORD))
+        self.assertEqual(self.client.post(url, dict(data, login_mode="manual"), secure=True).status_code, 302)
+        app.refresh_from_db()
+        self.assertEqual((app.login_mode, app.encrypted_credentials), ("manual", ""))
+        self.assertFalse(ProxyGrant.objects.exists())
+        stale = self.client.post(url, dict(data, router_password=token), secure=True)
+        self.assertTrue(stale.context["form"].errors)
+        app.refresh_from_db()
+        self.assertFalse(app.uses_router_password)
+        self.client.post(url, dict(data, login_mode="web", login="other", password="own"), secure=True)
+        app.refresh_from_db()
+        self.assertEqual(credentials(app), ("other", "own"))
+
+    def test_clear_management_removes_sharing_and_grants(self):
+        from .wg_views import clear_management
+
+        self.password_card()
+        app, _ = self.shared_custom()
+        self.ticket(app)
+        clear_management(self.peer)
+        app.refresh_from_db()
+        self.assertFalse(ProxyGrant.objects.exists())
+        self.assertEqual((app.login_mode, app.encrypted_credentials), ("manual", ""))
+
+    def test_standard_form_basic_and_manual_fallback_on_local_proxy(self):
+        self.password_card()
+        app, _ = self.shared_custom()
+        for case in ("form", "basic", "external", "captcha", "widget", "signup", "change", "redirect", "denied", "javascript"):
+            with self.subTest(case=case):
+                async_to_sync(self.web_flow)(app, *self.ticket(app), case)
+
+    async def web_flow(self, app, host, ticket, case):
+        calls = []
+
+        async def service(req):
+            calls.append((req.method, req.path, req.headers.get("Authorization"), req.cookies))
+            if req.method == "POST":
+                self.assertEqual(req.path, "/login")
+                self.assertEqual(req.cookies.get("state"), "nonce")
+                self.assertEqual(dict(await req.post()), {"username": "test-user", "password": PASSWORD,
+                                                          "csrf": "demo-token"})
+                if case == "denied":
+                    return web.Response(status=403)
+                result = web.HTTPSeeOther("/")
+                result.set_cookie("sid", "test-session", httponly=True)
+                raise result
+            if case == "basic":
+                return web.Response(status=401, headers={"WWW-Authenticate": 'Basic realm="panel"'}) if not calls[-1][2] else web.Response(text="OK")
+            if case == "redirect":
+                raise web.HTTPFound("https://outside.invalid/login")
+            if req.cookies.get("sid") == "test-session":
+                return web.Response(text="OK")
+            if case == "javascript":
+                return web.Response(text="<div></div>", content_type="text/html")
+            action = {"external":"//elsewhere.invalid/login", "change":"/change-password"}.get(case, "/login")
+            extra = {"captcha": '<input name="captcha">', "widget": '<div class="g-recaptcha"></div>',
+                     "signup": '<button id="register">Register</button>'}.get(case, "")
+            html = (f'<form method="post" action="{action}"><input type="hidden" name="csrf" value="demo-token">'
+                    f'<input name="username"><input name="password" type="password">{extra}</form>')
+            result = web.Response(text=html, content_type="text/html")
+            result.set_cookie("state", "nonce")
+            return result
+
+        server = web.Application()
+        server.router.add_route("*", "/{path:.*}", service)
+        async with TestServer(server) as local, TestServer(application()) as gateway, ClientSession() as browser:
+            class LocalDial(socket.socket):
+                def connect(inner, dest):
+                    self.assertEqual(dest, ("10.77.0.2", app.port))
+                    return super().connect((local.host, local.port))
+
+            headers = {"Host": host, "X-Forwarded-Proto": "https"}
+            auth = dict(headers, Origin="https://" + CONFIG["WG_PANEL_HOST"])
+            with patch("panel.wg_proxy.device_socket", side_effect=lambda *args: LocalDial()):
+                entry = await browser.post(gateway.make_url(ENTRY), data={"ticket":ticket}, headers=auth)
+                self.assertEqual(entry.status, 200)
+                self.assertNotIn(PASSWORD, await entry.text())
+                self.assertNotIn("test-session", str(entry.headers))
+                self.assertIsNone(calls[0][2])
+                self.assertEqual([x[1] for x in calls if x[0] == "POST"],
+                                 ["/login"] if case in ("form", "denied") else [])
+                self.assertTrue(all(x[2] is None for x in calls))
+                if case in ("form", "basic"):
+                    headers["Cookie"] = f"{AUTH}={entry.cookies[AUTH].value}"
+                    result = await browser.get(gateway.make_url("/"), headers=headers)
+                    self.assertEqual(await result.text(), "OK")
+                    if case == "basic":
+                        self.assertEqual(calls[-1][2], "Basic " + base64.b64encode(("test-user:"+PASSWORD).encode()).decode())
+
     def test_entware_denial_explains_the_reason_without_retry(self):
         app = self.create(login_mode="awg_entware")
         for failure in ("weak", "not-enabled", "limited", "denied"):

@@ -93,14 +93,20 @@ document.querySelectorAll('input[type="password"]').forEach(input=>{const wrappe
 
 document.querySelectorAll("select[data-wg-login]").forEach(mode=>{
   const fields = ["login", "password"].map(key=>mode.form.elements.namedItem(key));
+  const shared = mode.form.elements.namedItem("router_password");
+  const own = mode.closest("[data-own-login]");
   function showLogin() {
-    const manual = mode.value === "manual";
+    const useRouter = Boolean(shared?.checked);
+    if (own) own.hidden = useRouter;
+    mode.disabled = useRouter;
+    const manual = useRouter || mode.value === "manual";
     const hint = mode.form.querySelector("[data-login-hint]");
     if (hint) hint.textContent = ({
       manual: "Приложение откроется в браузере. Введите данные на его странице, если оно их запросит.",
       awg: "Укажите логин и пароль от веб-интерфейса роутера. Их получит AWG Manager.",
       awg_entware: "Нужна отдельная учётная запись Entware, обычно root. Проверьте, что этот способ есть на странице входа AWG Manager.",
-      hydra: "Используйте логин и пароль от HydraRoute."
+      hydra: "Используйте логин и пароль от HydraRoute.",
+      web: "Подходит для обычной формы входа или HTTP Basic. Если форма не распознана, войдите вручную."
     })[mode.value] || "Используйте данные HTTP Basic этого приложения.";
     fields[0].placeholder = ({awg: "admin", awg_entware: "root"})[mode.value] || "";
     for (const field of fields) {
@@ -108,6 +114,11 @@ document.querySelectorAll("select[data-wg-login]").forEach(mode=>{
       field.closest("p").hidden = manual;
     }
   }
+  shared?.addEventListener("change", () => {
+    mode.value = "manual";
+    for (const field of fields) field.value = "";
+    showLogin();
+  });
   mode.addEventListener("change", () => {
     for (const field of fields) field.value = "";
     showLogin();

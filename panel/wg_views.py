@@ -26,7 +26,7 @@ from .wg_onboarding import LoginBusy, login_lock
 from .client_summary import live_status
 from .models import Connection, DOMAIN_RE, LocalApp, PanelLink, ProxyGrant, Router, WireGuardPeer, validate_domain
 from .secrets import encrypt_secret
-from .wg_auth import seal_credentials
+from .wg_auth import reference_valid, router_consent, router_reference, seal_credentials
 from .wg_firewall import FirewallError, peer_lock, pending, sync_firewalls
 from .wg_health import enqueue, enqueue_checks, refresh_apps, status_data
 from .wg_transport import (DEVICE_NAME, NDNS_NAME, HTTPPolicyDenied, HTTPUnavailable, ROUTER_MODES, SNI_MESSAGES, app_target, auto_endpoint,
@@ -65,6 +65,8 @@ def entry_problem(request, app):
         if app.login_mode in ROUTER_MODES:
             return "Параметры управления изменились. Сохраните настройки Keenetic заново."
         return "Проверьте адрес приложения в его настройках. Домашний адрес роутера мог измениться."
+    if app.uses_router_password and not reference_valid(app):
+        return "Проверьте доступ к роутеру и заново включите вход в настройках приложения."
     return ""
 
 
@@ -206,6 +208,9 @@ def clear_management(peer):
     # The Keenetic shortcut depends on the RCI profile. Cascading its grants
     # closes only this shortcut's sessions, leaving other local apps intact.
     peer.apps.filter(login_mode__in=ROUTER_MODES).delete()
+    shared = peer.apps.filter(encrypted_credentials__startswith="rci$")
+    ProxyGrant.objects.filter(app__in=shared).delete()
+    shared.update(login_mode=LocalApp.LoginMode.MANUAL, encrypted_credentials="")
     peer.firewall_enabled = peer.firewall_http = False
     peer.firewall_message = ""
     peer.firewall_checked_at = None
@@ -215,6 +220,7 @@ def clear_management(peer):
 def revoke_shortcuts(peer, *, keep_login=False):
     shortcuts = peer.apps.filter(login_mode__in=ROUTER_MODES)
     ProxyGrant.objects.filter(app__in=shortcuts).delete()
+    ProxyGrant.objects.filter(app__peer=peer, app__encrypted_credentials__startswith="rci$").delete()
     reset = {} if keep_login else {"login_mode": LocalApp.LoginMode.ROUTER}
     shortcuts.update(status="unknown", checked_at=None, check_message="", check_started_at=None, **reset)
 
@@ -692,7 +698,7 @@ APP_PRESETS = {"awg": ("AWG Manager", 2222), "hydra": ("HydraRoute", 2000)}
 
 
 def quick_apps(peer, apps):
-    """Offer only explicit, password-free additions to a managed, working tunnel."""
+    """Offer manual login unless the user opts in for this exact target."""
     if peer.deleting or not peer.firewall_enabled or peer.tunnel[0] != "online" or not proxy_enabled():
         return []
     endpoint = router_endpoint(peer)
@@ -711,6 +717,7 @@ def quick_apps(peer, apps):
         # A stale form cannot add an app to a replacement peer or changed Home IP.
         binding = (peer.router_id, peer.pk, peer.public, peer.ip, peer.rci.pk, kind, lan, port)
         choices.append(dict(kind=kind, name=name, port=port, lan_ip=lan, host=lan or peer.ip,
+                            consent=router_consent(peer, "form", kind, None),
                             token=salted_hmac("wg-quick-app", repr(binding), algorithm="sha256").hexdigest()))
     return choices
 
@@ -744,10 +751,9 @@ class AppForm(forms.ModelForm):
             choices.append((mode.HYDRA, "Автовход в HydraRoute"))
         else:
             choices += [(key, label) for key, label in mode.choices if key not in (*ROUTER_MODES, mode.MANUAL)]
-        # Keep a previously saved Basic profile editable without offering
-        # unrelated application protocols to new AWG/Hydra users.
-        if self.instance.login_mode == mode.BASIC and preset in ("awg", "hydra"):
-            choices.append((mode.BASIC, "HTTP Basic (сохранённый вход)"))
+        # A custom app's name can match a preset. Keep its saved protocol.
+        if preset in APP_PRESETS and self.instance.login_mode in (mode.BASIC, mode.WEB):
+            choices.append((self.instance.login_mode, self.instance.get_login_mode_display() + " (сохранённый вход)"))
         self.fields["login_mode"].choices = choices
         address = self.fields["lan_ip"]
         peer = self.instance.peer
@@ -774,8 +780,19 @@ class AppForm(forms.ModelForm):
         # Forms opened before the upgrade did not include a login mode.
         if self.is_bound and "login_mode" not in self.data:
             self.data = self.data.copy()
-            self.data["login_mode"] = self.instance.login_mode
-        if self.instance.encrypted_credentials and not self.stale_address:
+            self.data["login_mode"] = (mode.MANUAL if self.data.get("router_password") or self.instance.uses_router_password
+                                       else self.instance.login_mode)
+        self.preset = preset
+        scope = ["form", preset, self.instance.pk]
+        if self.instance.pk:
+            scope.extend([self.instance.name, self.instance.lan_ip, self.instance.scheme,
+                          self.instance.port, self.instance.login_mode, self.instance.uses_router_password])
+        self.consent = router_consent(peer, *scope) if proxy_enabled() else ""
+        self.was_shared = self.instance.uses_router_password
+        if self.was_shared:
+            self.initial["login_mode"] = mode.MANUAL
+        self.share = bool(self.data.get("router_password")) if self.is_bound else reference_valid(self.instance)
+        if self.instance.encrypted_credentials and not self.was_shared and not self.stale_address:
             self.fields["login"].help_text = (
                 "Оставьте оба поля пустыми, чтобы сохранить прежние данные."
             )
@@ -800,6 +817,20 @@ class AppForm(forms.ModelForm):
     def clean(self):
         data = super().clean()
         mode = data.get("login_mode")
+        if self.share:
+            token = self.data.get("router_password", "")
+            if not self.consent or not constant_time_compare(token, self.consent):
+                raise forms.ValidationError("Доступ к роутеру изменился. Обновите страницу и проверьте настройки входа.")
+            if data.get("login") or data.get("password") or mode != LocalApp.LoginMode.MANUAL:
+                raise forms.ValidationError("Выберите один способ входа. Для пароля роутера отдельные данные не нужны.")
+            if self.was_shared and (self.stale_address or {"lan_ip", "port", "scheme"}.intersection(self.changed_data)):
+                raise forms.ValidationError("При смене адреса отключите вход с паролем роутера. Включите его после проверки адреса.")
+            if self.was_shared and self.instance.login_mode == LocalApp.LoginMode.WEB:
+                data["login_mode"] = LocalApp.LoginMode.WEB
+            else:
+                data["login_mode"] = {"awg": LocalApp.LoginMode.AWG, "hydra": LocalApp.LoginMode.HYDRA}.get(
+                    self.preset, LocalApp.LoginMode.WEB)
+            return data
         if not mode or mode == LocalApp.LoginMode.MANUAL:
             return data
         login, password = data.get("login"), data.get("password")
@@ -810,11 +841,18 @@ class AppForm(forms.ModelForm):
                 self.add_error("login", "Укажите логин приложения.")
             if not password and "password" not in self.errors:
                 self.add_error("password", "Укажите пароль приложения.")
-        elif not self.instance.encrypted_credentials:
+        elif self.was_shared or not self.instance.encrypted_credentials:
             self.add_error("password", "Для автовхода нужны логин и пароль приложения.")
         elif self.stale_address or {"lan_ip", "scheme", "port", "login_mode"}.intersection(self.changed_data):
             self.add_error("password", "Для нового адреса или способа входа заново введите логин и пароль.")
         return data
+
+    def _post_clean(self):
+        super()._post_clean()
+        if self.share and not self.errors:
+            self.instance.encrypted_credentials = router_reference(self.instance)
+            if not self.instance.encrypted_credentials:
+                self.add_error(None, "Проверьте доступ к роутеру и дождитесь подтверждения адреса приложения.")
 
     @sensitive_variables()
     def save(self, commit=True):
@@ -862,7 +900,8 @@ def app_edit(request, pk, app_pk=None):
             messages.info(request, "Проверьте список приложений и подключение. Настройки не изменены.")
             return redirect("wg_app_add", pk=pk)
         post = dict(name=choice["name"], port=choice["port"], scheme="http",
-                    lan_ip=choice["lan_ip"], login_mode=LocalApp.LoginMode.MANUAL)
+                    lan_ip=choice["lan_ip"], login_mode=LocalApp.LoginMode.MANUAL,
+                    router_password=post.get("router_password", ""))
     if preset == "keenetic":
         if request.method == "GET" and not app_pk and not link:
             existing = peer.apps.filter(login_mode__in=ROUTER_MODES).first()
@@ -959,7 +998,8 @@ def quick_router(peer):
             or not peer.enabled or not peer.registered or peer.deleting or not proxy_enabled()):
         return None
     lan = router_lan(peer, endpoint)
-    if peer.apps.filter(lan_ip=lan, scheme=endpoint.scheme, port=endpoint.port).exists():
+    if any((app.lan_ip, app.scheme, app.port) == (lan, endpoint.scheme, endpoint.port)
+           for app in peer.apps.all()):
         return None
     auto = peer.rci.wg_quick_login and router_autologin(peer)
     return LocalApp(peer=peer, name="Keenetic", lan_ip=lan, scheme=endpoint.scheme, port=endpoint.port,

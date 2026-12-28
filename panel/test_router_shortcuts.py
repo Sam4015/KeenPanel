@@ -63,6 +63,29 @@ class ShortcutTests(TransactionTestCase):
         self.client.force_login(User.objects.create_user(username="other"))
         self.assertEqual(self.client.post(url, **opts).status_code, 404)
 
+    def test_list_offers_keenetic_before_first_open_and_reacts_to_rci(self):
+        opts = dict(secure=True, HTTP_HOST=CONFIG["WG_PANEL_HOST"])
+        self.peer.apps.create(name="AWG Manager", scheme="http", port=2222)
+        url = self.base + "open-router/"
+        first = self.client.get("/clients/", **opts)
+        self.assertNotContains(first, url)
+        self.rci.status = "online"
+        self.rci.save()
+        poll = self.client.get("/clients/", HTTP_ACCEPT="application/json", **opts).json()
+        self.assertNotEqual(first.context["inventory_revision"], poll["revision"])
+        page = self.client.get("/clients/", **opts)
+        self.assertEqual(poll["revision"], page.context["inventory_revision"])
+        self.assertContains(page, url, count=1)
+        self.assertContains(page, ">Keenetic</span>", count=1)
+        self.assertContains(page, ">AWG Manager</span>", count=1)
+        self.assertFalse(ProxyGrant.objects.exists())
+        self.assertEqual(self.peer.apps.count(), 1)
+        self.assertContains(self.client.post(url, **opts), 'name="ticket"')
+        saved = self.client.get("/clients/", **opts)
+        self.assertNotContains(saved, url)
+        self.assertContains(saved, ">Keenetic</span>", count=1)
+        self.assertEqual(self.peer.apps.count(), 2)
+
     def test_no_quick_open_for_existing_unrelated_app_on_the_same_port(self):
         self.rci.status = "online"
         self.rci.save()

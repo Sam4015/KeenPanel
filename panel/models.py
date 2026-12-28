@@ -177,6 +177,7 @@ class LocalApp(models.Model):
         ROUTER = "router", "Keenetic · вход на роутере"
         ROUTER_AUTO = "router_auto", "Keenetic · автовход"
         BASIC = "basic", "HTTP Basic"
+        WEB = "web", "Веб-форма или HTTP Basic"
         AWG = "awg", "AWG Manager · Keenetic"
         AWG_ENTWARE = "awg_entware", "AWG Manager · Entware"
         HYDRA = "hydra", "HydraRoute Neo · HRweb"
@@ -193,6 +194,14 @@ class LocalApp(models.Model):
     checked_at = models.DateTimeField(null=True)
     check_started_at = models.DateTimeField(null=True, editable=False)
     check_message = models.CharField(max_length=180, blank=True, editable=False)
+
+    @property
+    def uses_router_password(self):
+        return self.encrypted_credentials.startswith("rci$")
+
+    @property
+    def login_label(self):
+        return "Вход с паролем роутера" if self.uses_router_password else self.get_login_mode_display()
 
     @property
     def icon_kind_order(self):

@@ -23,7 +23,7 @@ from yarl import URL
 
 from .models import ProxyGrant
 from .secrets import encrypt_secret
-from .wg_auth import (SESSION_MODES, LoginError, Mode, credentials, login, session_cookies,
+from .wg_auth import (SESSION_MODES, LoginError, Mode, credentials, login, reference_valid, session_cookies,
                       update_cookies, upstream_headers)
 from .wg_transport import ROUTER_MODES, app_target, device_socket, fingerprint
 from .wireguard import HubError
@@ -79,6 +79,8 @@ def authorize(host_id, token, issue=None):
         upstream = app_target(grant.app)
     except OSError:
         return None
+    if grant.app.uses_router_password and not reference_valid(grant.app):
+        raise LoginError()
     if issue is not None:
         if not ProxyGrant.objects.filter(pk=grant.pk, redeemed=False).update(
                 redeemed=True, expires=now + timedelta(minutes=15),
@@ -91,7 +93,11 @@ def authorize(host_id, token, issue=None):
     if mode == Mode.BASIC or (mode in SESSION_MODES and issue is not None):
         auth = credentials(grant.app)
     elif mode in SESSION_MODES:
-        auth = session_cookies(host_id, grant.encrypted_session)
+        auth = session_cookies(host_id, grant.encrypted_session, web=mode == Mode.WEB)
+        if auth == "basic":
+            mode, auth = Mode.BASIC, credentials(grant.app)
+        elif auth == "manual":
+            mode, auth = Mode.MANUAL, None
     elif mode != Mode.MANUAL:
         raise LoginError()
     return Route(f"https://{host_id}.{settings.WG_PROXY_DOMAIN}", upstream, mode, host_id, auth,
@@ -326,12 +332,26 @@ async def entry(request, host_id):
             or request.content_type != "application/x-www-form-urlencoded"):
         raise web.HTTPForbidden()
     token = secrets.token_urlsafe(32)
-    route = await authorize(host_id, (await request.post()).get("ticket", ""), token)
+    form = await request.post()
+    route = await authorize(host_id, form.get("ticket", ""), token)
     if not route:
         raise web.HTTPForbidden()
-    response = web.Response(text='<!doctype html><meta charset="utf-8"><a href="/">Открыть</a>'
-                                 '<script>location.replace("/")</script>',
-                            content_type="text/html", headers=SECURITY)
+    # A 303 would keep the panel's cross-origin navigation context. Start
+    # the GET on the app origin so Strict cookies and Sec-Fetch-Site work
+    # even on a separate proxy domain. Never render a clickable interstitial.
+    background = "#101b2c" if form.get("theme") == "dark" else "#f2f6fb"
+    response = web.Response(
+        text=('<!doctype html><html lang="ru"><head><meta charset="utf-8">'
+              '<meta name="viewport" content="width=device-width,initial-scale=1">'
+              '<title>Подключение</title>'
+              f'<style>html{{background:{background}}}'
+              'progress{display:block;width:100%;height:4px;accent-color:#1476c9;'
+              'animation:show 0s .6s backwards}@keyframes show{from{opacity:0}}body{margin:0}</style>'
+              '<script>location.replace("/")</script>'
+              '<noscript><meta http-equiv="refresh" content="0;url=/"></noscript>'
+              '</head><body><progress aria-label="Подключение"></progress></body></html>'),
+        content_type="text/html", headers=SECURITY,
+    )
     if route.mode in SESSION_MODES:
         async with client(route.peer_ip, route.pin) as upstream:
             values = await login(upstream, route, response)

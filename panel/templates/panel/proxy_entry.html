@@ -4,18 +4,27 @@
   <meta charset="utf-8">
   <meta name="referrer" content="strict-origin">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Открытие приложения</title>
+  <title>Подключение</title>
+  <script>
+    try {
+      if (localStorage.getItem("theme") === "dark") document.documentElement.dataset.theme = "dark";
+    } catch {}
+  </script>
   <style>
     body { font: 16px/1.5 system-ui,sans-serif; text-align:center; margin:15vh auto; padding:0 16px; color:#152b45; background:#f2f6fb }
+    html[data-theme=dark] body { color:#eef6ff; background:#101b2c; color-scheme:dark }
+    main { animation:show 0s .6s backwards }
+    @keyframes show { from { opacity:0 } }
     progress { width:12rem; accent-color:#1377c5 }
     button { font:inherit; border:0; border-radius:12px; padding:10px 16px; color:white; background:#1377c5 }
   </style>
 </head>
 <body>
   <main>
-    <p role="status">Открываем приложение через AmneziaWG…</p>
+    <p role="status">Подключение…</p>
     <progress aria-label="Подключение"></progress>
     <form method="post" action="https://{{ host }}/.keen-entry">
+      <input type="hidden" name="theme" value="light">
       <input type="hidden" name="ticket" value="{{ ticket }}">
       <noscript><button type="submit">Перейти к приложению</button></noscript>
     </form>
@@ -23,6 +32,7 @@
   <script>
     // The ticket is single-use. A second submit cancels a slow sign-in.
     const form = document.forms[0];
+    form.elements.theme.value = document.documentElement.dataset.theme || "light";
     {% if waiting_app %}
     // Check only cached status. Never retry a ticket, password or router request.
     async function openWhenReady() {

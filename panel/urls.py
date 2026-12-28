@@ -73,8 +73,20 @@ def current_routers(owner):
     return Router.objects.filter(owner=owner).exclude(wg__deleting=True)
 
 
-def inventory_revision(ids):
-    return sha256(repr(sorted(ids)).encode()).hexdigest()[:20]
+def inventory_revision(rows):
+    return sha256(repr(sorted(rows)).encode()).hexdigest()[:20]
+
+
+def loaded_revision(routers):
+    # Match the inexpensive JSON poll using the rows already loaded for HTML.
+    def state(router):
+        peer = getattr(router, "wg", None)
+        if not peer:
+            return router.pk, None, None, None
+        rci = next((c for c in router.connections.all() if c.wg_peer_id == peer.pk), None)
+        return router.pk, peer.enabled, peer.registered, rci.status if rci else None
+
+    return inventory_revision(state(router) for router in routers)
 
 
 @must_rotate
@@ -148,7 +160,7 @@ def overview(request):
     ])
     model_chart = chart("Модели роутеров", model_counts)
     return render(request, "panel/overview.html", {
-        "inventory_revision": inventory_revision(r.pk for r in routers),
+        "inventory_revision": loaded_revision(routers),
         "router_count": len(routers),
         "active_count": status_counts["Онлайн"],
         "offline_count": status_counts["Офлайн"],
@@ -176,17 +188,20 @@ def clients(request):
         return JsonResponse({
             "deleting": [pk for pk, _ in pending],
             "paused": [pk for pk, checked in pending if checked],
-            "revision": inventory_revision(active.values_list("pk", flat=True)),
+            "revision": inventory_revision(active.values_list("pk", "wg__enabled", "wg__registered", "wg__rci__status")),
         })
-    routers = active.select_related("wg", "wireguardlease").prefetch_related(
+    routers = active.select_related("wg__rci", "wireguardlease").prefetch_related(
         "connections", "wg__apps")
     client_panels = {}
     for panel in PanelLink.objects.filter(owner=request.user, router__in=routers).select_related("router"):
         client_panels.setdefault(panel.router_id, []).append(panel)
 
     clients = [client_summary(router, client_panels.get(router.pk, [])) for router in routers]
+    for item in clients:
+        if item["wg_connection"] and not item["router_app"]:
+            item["router_app"] = wg_views.quick_router(item["peer"])
     return render(request, "panel/clients.html", {
-        "inventory_revision": inventory_revision(r.pk for r in routers),
+        "inventory_revision": loaded_revision(routers),
         "clients": clients, "update_count": sum(bool(item["updates"]) for item in clients),
     })
 

@@ -16,9 +16,13 @@
         <div class="grow">
           <strong>{{ item.name }}</strong>
           <small>HTTP · {{ item.quick.host }}:{{ item.quick.port }}</small>
-          <a href="?preset={{ item.kind }}" aria-label="Настроить {{ item.name }}">Настроить</a>
+          {% if not item.quick.consent %}<a href="?preset={{ item.kind }}" aria-label="Настроить {{ item.name }}">Настроить</a>{% endif %}
         </div>
         <button type="submit" class="secondary" name="quick_app" value="{{ item.quick.token }}" aria-label="Добавить {{ item.name }} через AmneziaWG, порт {{ item.quick.port }}"><svg><use href="#i-plus"/></svg>Добавить</button>
+        {% if item.quick.consent %}
+          {% include "panel/app_password_switch.html" with consent=item.quick.consent recipient=item.name only %}
+          <a class="other-login" href="?preset={{ item.kind }}" aria-label="Настроить {{ item.name }}">Другие данные для входа</a>
+        {% endif %}
       </form>
     {% else %}
       <a href="{% if item.existing %}{% url 'wg_app_edit' peer.router_id item.existing.pk %}{% else %}?preset={{ item.kind }}{% endif %}">
@@ -27,11 +31,11 @@
       </a>
     {% endif %}
   {% endfor %}
-  <a href="?preset=custom">{% include "panel/app_icon.html" with kind="custom" %}<span>Другое приложение<small>Указать свой порт и способ входа</small></span></a>
+  <a href="?preset=custom">{% include "panel/app_icon.html" with kind="custom" %}<span>Другое приложение<small>Свой порт и способ входа</small></span></a>
   {% if show_keenetic and not shortcut %}
     <a href="?preset=keenetic">{% include "panel/app_icon.html" with kind="keenetic" %}<span>Keenetic<small>Веб-интерфейс роутера</small></span></a>
   {% endif %}
-  <a href="{% url 'panel_access_add' peer.router_id %}?kind=extra"><span class="symbol"><svg><use href="#i-globe"/></svg></span><span>По ссылке HTTPS</span></a>
+  <a href="{% url 'panel_access_add' peer.router_id %}?kind=extra"><span class="symbol"><svg><use href="#i-globe"/></svg></span><span>По ссылке HTTPS<small>Без передачи пароля роутера</small></span></a>
 </div>
 {% endif %}
 {% if form.port_defaults %}
@@ -81,11 +85,18 @@
         <p>{{ field.label_tag }} {{ field }}{% if field.help_text %}<span class="helptext" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</span>{% endif %}</p>{{ field.errors }}
       {% endif %}{% endfor %}
     </details>
+    {% if form.consent %}
+      {% include "panel/app_password_switch.html" with consent=form.consent checked=form.share recipient=form.name.value only %}
+    {% elif form.was_shared %}
+      <p class="notice warning">Пароль роутера сейчас недоступен. Сохраните ручной вход или проверьте доступ к роутеру.</p>
+    {% endif %}
+    <div data-own-login>
     <p><label for="{{ form.login_mode.id_for_label }}">Вход{% if preset == "awg" %} в AWG Manager{% elif preset == "hydra" %} в HydraRoute{% endif %}</label>{{ form.login_mode }}</p>{{ form.login_mode.errors }}
     <small data-login-hint>Для ручного входа данные не нужны.</small>
     <p>{{ form.login.label_tag }} {{ form.login }}{% if form.login.help_text %}<span class="helptext" id="app_login_helptext">{{ form.login.help_text }}</span>{% endif %}</p>{{ form.login.errors }}
     <p>{{ form.password.label_tag }} {{ form.password }}<span class="helptext">Сервер сохранит данные в зашифрованном виде и передаст их этому приложению через AmneziaWG.</span></p>{{ form.password.errors }}
-    {% if form.instance.encrypted_credentials %}<small>При переходе на ручной вход панель удалит сохранённые данные.</small>{% endif %}
+    </div>
+    {% if form.instance.encrypted_credentials and not form.was_shared %}<small>При переходе на ручной вход или пароль роутера панель удалит отдельные данные приложения.</small>{% endif %}
   {% endif %}
   {% if preset != "keenetic" or form.endpoint %}
     {% if link %}<label class="app-toggle"><input type="checkbox" name="confirm_target" value="yes" required><span>Адрес и порт проверены<small>Они относятся к приложению на роутере «{{ peer.router.name }}».</small></span></label>{% endif %}

@@ -17,7 +17,7 @@
       {% include "panel/app_icon.html" with kind=app.icon_kind %}
       <div>
         <strong>{{ app.name }}</strong> · {{ app.port }}
-        <small><a href="{% url 'router' app.peer.router_id %}">{{ app.peer.router.name }}</a> · {{ app.get_login_mode_display }}</small>
+        <small><a href="{% url 'router' app.peer.router_id %}">{{ app.peer.router.name }}</a> · {{ app.login_label }}</small>
         {% include "panel/wg_status.html" %}
       </div>
     </div>
