@@ -15,7 +15,7 @@
   <link rel="icon" type="image/svg+xml" sizes="any" href="{% static 'panel/pwa/v1/favicon.svg' %}">
   <link rel="apple-touch-icon" sizes="180x180" href="{% static 'panel/pwa/v1/apple-touch-icon-180.png' %}">
   <script src="{% static 'panel/pwa.js' %}?v=1" defer></script>
-  <link rel="stylesheet" href="{% static 'panel/app.css' %}?v=wireguard-client-ui-20">
+  <link rel="stylesheet" href="{% static 'panel/app.css' %}?v=wireguard-client-ui-21">
   {% if user.is_authenticated %}
   <style>@media (prefers-reduced-motion:no-preference) { @view-transition { navigation:auto } }</style>
   <script>
@@ -33,18 +33,24 @@
         transition.skipTransition();
         return;
       }
+      const tabs = ["{% url 'overview' %}", "{% url 'clients' %}", "{% url 'settings' %}"];
+      const betweenTabs = tabs.includes(from.pathname) && tabs.includes(location.pathname);
       function position(path) {
-        if (path === "/") return 0;
-        if (path === "/clients/") return 1;
+        if (path === tabs[0]) return 0;
+        if (path === tabs[1]) return 1;
         if (path.startsWith("/routers/")) return 2 + path.split("/").filter(Boolean).length / 10;
-        if (path === "/settings/") return 3;
+        if (path === tabs[2]) return 3;
         return 4;
       }
       const back = window.navigation.activation.navigationType === "traverse"
         ? previous.index > window.navigation.currentEntry.index
         : position(from.pathname) > position(location.pathname);
       document.documentElement.toggleAttribute("data-back", back);
-      transition.finished.finally(() => document.documentElement.removeAttribute("data-back"));
+      document.documentElement.toggleAttribute("data-tab-transition", betweenTabs);
+      transition.finished.finally(() => {
+        document.documentElement.removeAttribute("data-back");
+        document.documentElement.removeAttribute("data-tab-transition");
+      });
     });
   </script>
   {% endif %}

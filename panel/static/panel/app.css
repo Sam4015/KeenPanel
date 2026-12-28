@@ -495,14 +495,29 @@ form.check[aria-busy=true] button { color:var(--blue) }
 @media (prefers-reduced-motion:no-preference) {
   form.check[aria-busy=true] svg { animation:checking 860ms linear infinite }
   @keyframes checking { to { transform:rotate(1turn) } }
-  :root { --ease-out:cubic-bezier(.22,.76,.28,1); --travel:18px }
-  :root[data-back] { --travel:-18px }
+  :root {
+    --ease-out:cubic-bezier(.22,.76,.28,1);
+    --page-ease:var(--ease-out); --page-in:205ms; --page-out:165ms; --distance:18px;
+    --travel:var(--distance);
+  }
+  :root[data-tab-transition] {
+    --page-ease:cubic-bezier(.32,0,.24,1); --page-in:270ms; --page-out:var(--page-in); --distance:10px;
+  }
+  :root[data-back] { --travel:calc(-1 * var(--distance)) }
   .app-frame .shell { view-transition-name:content }
+  /* Keep long pages underneath the fixed bar throughout the transition. */
+  .mobile-nav { view-transition-name:mobile-bar }
   .mobile-nav [aria-current] .nav-marker { view-transition-name:selection }
-  ::view-transition-group(*) { animation-duration:205ms; animation-timing-function:var(--ease-out) }
-  ::view-transition-old(content) { animation:depart 165ms var(--ease-out) both }
-  ::view-transition-new(content) { animation:arrive 205ms var(--ease-out) both }
+  ::view-transition-group(mobile-bar) { z-index:1 }
+  ::view-transition-group(selection) { z-index:2 }
+  ::view-transition-group(*) { animation-duration:var(--page-in); animation-timing-function:var(--page-ease) }
+  ::view-transition-old(content) { animation:depart var(--page-out) var(--page-ease) both }
+  ::view-transition-new(content) { animation:arrive var(--page-in) var(--page-ease) both }
   ::view-transition-old(content),::view-transition-new(content) { height:100%; object-fit:none; object-position:center top }
+  /* Blend matching frames without a dip in brightness halfway through a tab change. */
+  :root[data-tab-transition]::view-transition-image-pair(content) { isolation:isolate }
+  :root[data-tab-transition]::view-transition-old(content),
+  :root[data-tab-transition]::view-transition-new(content) { mix-blend-mode:plus-lighter }
   @keyframes arrive { from { opacity:0; transform:translateX(var(--travel)) } }
   @keyframes depart { to { opacity:0; transform:translateX(calc(var(--travel) * -.6)) } }
   @supports not (view-transition-name:content) {

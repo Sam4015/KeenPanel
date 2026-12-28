@@ -36,12 +36,27 @@ class MotionTests(StaticLiveServerTestCase):
           window.addEventListener('pagereveal', event => {
             window.hasTransition = !!event.viewTransition;
             event.viewTransition?.ready.then(() => {
+              window.tabMotion = document.documentElement.hasAttribute("data-tab-transition");
+              window.timing = Object.fromEntries(document.getAnimations()
+                .filter(a => ["arrive", "depart"].includes(a.animationName))
+                .map(a => [a.animationName, a.effect.getTiming().duration]));
               window.reverseMotion = document.documentElement.hasAttribute("data-back");
             });
           });
         """)
         page.goto(self.live_server_url + "/")
         return page
+
+    def test_main_tabs_crossfade_in_sync(self):
+        page = self.page(390)
+        for path, reverse in [("/clients/", False), ("/settings/", False), ("/", True)]:
+            page.click(f'.mobile-nav a[href="{path}"]')
+            page.wait_for_function("window.tabMotion === true")
+            self.assertEqual(page.evaluate("window.reverseMotion"), reverse)
+            timing = page.evaluate("window.timing")
+            self.assertEqual(timing["arrive"], timing["depart"])
+            page.wait_for_function('!document.documentElement.hasAttribute("data-tab-transition")')
+        self.assertFalse(self.errors)
 
     @patch("panel.urls.refresh_connection", return_value=None)
     def test_actions_survive_repeated_updates(self, check):
@@ -64,6 +79,7 @@ class MotionTests(StaticLiveServerTestCase):
         self.assertEqual(page.input_value("[data-search]"), "Дом")
         page.click(".client-row:visible .row-actions a")
         page.wait_for_selector("[data-router-card]")
+        page.wait_for_function("window.tabMotion === false")
         page.click("[data-open-router-rename-dialog]")
         page.fill("#client-name-input", "Новый дом")
         self.assertFalse(page.evaluate("refreshContent()"))
