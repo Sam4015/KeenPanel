@@ -454,6 +454,10 @@ def normalize_interfaces(data):
             "uptime_seconds": uptime,
             "uptime_display": _interface_uptime(uptime),
             "rci_id": str(item.get("id") or name)[:120],
+            **({"wan": True} if item.get("global") in (True, "yes", "true")
+               and item.get("security-level") == "public" else {}),
+            **({"default_route": True} if item.get("defaultgw") in (True, "yes", "true")
+               or item.get("default-gateway") in (True, "yes", "true") else {}),
             **({"ipv4": item["address"]} if isinstance(item.get("address"), str)
                and len(item["address"]) <= 18 and
                {str(item.get("id", "")).casefold(), name.casefold()} & {"home", "bridge0"} else {}),

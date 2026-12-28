@@ -2,6 +2,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
 from panel.models import ProxyGrant
+from panel.tunnel_history import observe
 from panel.wireguard import HubError, synchronize
 
 
@@ -14,3 +15,4 @@ class Command(BaseCommand):
             synchronize()
         except HubError as exc:
             raise CommandError(str(exc)) from None
+        observe()

@@ -102,3 +102,64 @@
   .interface-tool-buttons { width:100%; margin-top:6px }
   .interface-order-status { font-size:11px }
 }
+
+/* Saved WAN and LAN observations in the client card. */
+.network > .net-head { display:grid; grid-template-columns:auto 1fr auto }
+.net-head>svg { grid-area:1/3 }
+details[open]>.net-head>svg { transform:rotate(90deg) }
+.net-summary { display:block; grid-column:1/-1 }
+.net-line { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:4px 8px; color:var(--muted); font-weight:400; font-size:12px }
+.net-line strong { color:var(--text); font-weight:650; font-size:15px }
+.net-line b,.net-bytes { color:var(--text); font-weight:600; font-size:13px }
+.net-summary small { text-align:right }
+.net-bar { display:flex; gap:3px; height:7px; border-radius:8px; overflow:hidden; margin:7px 0 }
+.net-bar i,.net-key span::before { background:var(--blue) }
+.net-bar i:nth-child(2),.net-key span:nth-child(2)::before { background:var(--teal) }
+.net-bar i:nth-child(3),.net-key span:nth-child(3)::before { background:var(--purple) }
+.net-bar i:nth-child(4),.net-key span:nth-child(4)::before { background:var(--amber) }
+.net-bar i:nth-child(5),.net-key span:nth-child(5)::before { background:var(--green) }
+.net-bar i:nth-child(6),.net-key span:nth-child(6)::before { background:var(--muted) }
+.net-key span::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:5px; vertical-align:1px }
+.net-in { color:var(--blue) }
+.net-line .net-out { color:var(--teal) }
+.net-body { container:local / inline-size }
+.net-chart,.net-devices { border-top:1px solid var(--line); margin-top:16px; padding-top:14px }
+.net-chart { padding-bottom:14px; margin-bottom:12px; border-bottom:1px solid var(--line) }
+.net-legend { margin:12px 0 6px }
+.net-slots { display:grid; grid-template-columns:repeat(8,1fr); margin:0 -4px }
+.net-slots button { display:grid; gap:5px; font-size:11px; font-weight:500; color:var(--muted); padding:6px 0; border-radius:8px }
+.net-slots button[aria-pressed=true] { color:var(--text); background:var(--soft) }
+.net-bin { display:flex; justify-content:center; align-items:end; height:clamp(42px,10cqw,76px); border-bottom:1px solid var(--edge) }
+.net-bin i { display:block; width:58%; min-height:2px; background:var(--blue); border-radius:5px 5px 0 0; opacity:.72 }
+.net-host-bin i { background:var(--teal) }
+.net-slots button[aria-pressed=true] i { opacity:1 }
+.net-value { margin-top:8px; background:var(--tint); padding:8px; border-radius:9px; font-size:12px; color:var(--blue); text-align:center }
+.net-value:empty { display:none }
+.net-rank { margin:12px 0 }
+.net-rank .net-line,.net-meta .net-line { flex-wrap:nowrap }
+.net-line b:last-child { white-space:nowrap; flex:none }
+.net-track { height:5px; background:var(--line); border-radius:4px; margin-top:5px }
+.net-track i { display:block; background:var(--blue); height:100%; border-radius:4px }
+.net-rank:nth-child(2 of .net-rank) i { background:var(--teal) }
+.net-rank:nth-child(3 of .net-rank) i { background:var(--purple) }
+.net-devices>strong { display:block; margin-bottom:8px }
+.net-devices details { border-top:1px solid var(--line) }
+.net-devices summary { display:flex; align-items:center; gap:7px; list-style:none; font-size:13px }
+.net-devices summary small { margin:0; font-size:12px }
+.net-meta { padding:2px 0 12px 18px; display:grid; gap:5px }
+@container local (max-width:305px) {
+  .net-slots button { font-size:10px }
+  .net-bytes,.net-line b { font-size:12px }
+}
+.net-load { container:local / inline-size; margin:-5px 0 12px }
+.net-load summary { display:flex; gap:20px; padding:6px 0; list-style:none }
+.net-load summary>span { flex:1 }
+.net-load .net-line { gap:3px; flex-wrap:nowrap }
+.net-load .net-track { display:block }
+.net-load .ram i { background:var(--teal) }
+.channel > .net-head { display:grid; grid-template-columns:auto 1fr auto auto }
+.channel > .net-head > svg { grid-area:1/-2 }
+.tunnel-strip { display:flex; gap:2px; margin-bottom:5px }
+.tunnel-strip i { flex:1; height:12px; border-radius:3px; background:var(--state,var(--edge)) }
+.tunnel-strip .unknown { background:var(--edge) }
+.tunnel-events { padding-bottom:12px }

@@ -417,6 +417,29 @@ class TrafficFrame(models.Model):
         constraints = [models.UniqueConstraint(fields=["connection", "stamp"], name="traffic_frame_time")]
 
 
+class NetworkSnapshot(models.Model):
+    """Short-lived host observations from the scheduled RCI session."""
+    connection = models.ForeignKey(Connection, on_delete=models.CASCADE, related_name="network_snapshots")
+    stamp = models.BigIntegerField(db_index=True)
+    boot = models.BigIntegerField(null=True)
+    hosts = models.JSONField(null=True)
+    cpu = models.PositiveSmallIntegerField(null=True)
+    memory = models.PositiveSmallIntegerField(null=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["connection", "stamp"], name="network_snapshot_time")]
+
+
+class TunnelObservation(models.Model):
+    """State derived locally by the existing AmneziaWG refresh timer."""
+    peer = models.ForeignKey(WireGuardPeer, on_delete=models.CASCADE, related_name="observations")
+    stamp = models.BigIntegerField(db_index=True)
+    state = models.CharField(max_length=8)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["peer", "stamp"], name="tunnel_observation_time")]
+
+
 class TrafficPeriod(models.Model):
     """Last confirmed counters for one continuous interface session."""
     connection = models.ForeignKey(Connection, on_delete=models.CASCADE, related_name="traffic_periods")

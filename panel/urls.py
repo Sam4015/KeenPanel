@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 
 from django import forms
 from django.conf import settings
-from . import pwa, traffic, wg_firewall, wg_health, wg_setup, wg_views, wireguard
+from . import network_summary, pwa, traffic, tunnel_history, wg_firewall, wg_health, wg_setup, wg_views, wireguard
 from .wg_transport import router_lan
 from .client_summary import client_summary, connection_state, https_origin, latest
 
@@ -234,7 +234,11 @@ def router_detail(request, pk):
     chosen = request.GET.get("interfaces")
     if chosen:
         info["interfaces"] = next((c for c in connections if str(c.pk) == chosen), info["interfaces"])
+    if info["peer"]:
+        info["stability"] = tunnel_history.summary(info["peer"])
     source = info["interfaces"]
+    if source and source.interfaces_data:
+        info["network_summary"] = network_summary.dashboard(source)
     info["active_interfaces"] = sum(row.get("status_key") == "online" for row in source.interface_items) if source else 0
     if not info["wg_connection"]:
         info["wg_existing_login"] = wg_setup.RouterLogin(auto_id="existing_%s")

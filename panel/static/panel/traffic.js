@@ -317,6 +317,15 @@
   }
   function mount() {
     document.querySelectorAll("[data-traffic-url]").forEach(init);
+    document.querySelectorAll("[data-activity]").forEach(chart => {
+      const buttons = chart.querySelectorAll("button");
+      function select(button) {
+        buttons.forEach(b => b.setAttribute("aria-pressed", String(b === button)));
+        chart.querySelector(".net-value").textContent = button.getAttribute("aria-label");
+      }
+      buttons.forEach(b => b.addEventListener("click", () => select(b)));
+      select(buttons[buttons.length - 1]);
+    });
   }
   mount();
   document.addEventListener("keen:content", mount);

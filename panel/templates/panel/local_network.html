@@ -1,0 +1,75 @@
+<details class="card network" id="local-network">
+  <summary class="net-head">
+    <span class="symbol"><svg><use href="#i-people"/></svg></span>
+    <span class="grow"><strong>Локальная сеть</strong><small>{{ stats.source }} · {{ lan.stamp|date:"d.m H:i" }}</small></span>
+    <svg><use href="#i-right"/></svg>
+    <span class="net-summary">
+      <span class="net-line">
+        <b class="net-out">{{ lan.online }} онлайн</b>
+        {% if lan.offline %}<span>{{ lan.offline }} офлайн</span>{% endif %}
+        {% if lan.unknown %}<span>{{ lan.unknown }} без статуса</span>{% endif %}
+        <span>Всего {{ lan.devices|length }}</span>
+      </span>
+      {% if lan.media %}
+      <span class="net-bar" aria-hidden="true">{% for name,n in lan.media %}<i style="flex:{{ n }}"></i>{% endfor %}</span>
+      <span class="net-line net-key">{% for name,n in lan.media %}<span>{{ name }} · {{ n }}</span>{% endfor %}</span>
+      {% endif %}
+    </span>
+  </summary>
+  <div class="net-body">
+    <div class="net-chart" data-activity>
+      <div class="net-line"><strong>Активность за сутки</strong><span>До {{ stats.end|date:"d.m H:i" }}</span></div>
+      <div class="net-line net-legend">{% if stats.wan %}<span class="net-in">Трафик WAN за 3 ч</span>{% endif %}<span class="net-out">Устройств онлайн</span></div>
+      <div class="net-slots" role="group" aria-label="Замеры за сутки">
+        {% for p in stats.points %}
+        <button type="button" aria-pressed="{{ forloop.last|yesno:'true,false' }}"
+                aria-label="{{ p.time|date:'d.m H:i' }}{% if stats.wan %} · {{ p.usage|default:'Нет замера WAN' }}{% if p.partial %} за часть интервала{% endif %}{% endif %} · {% if p.online != None %}Онлайн {{ p.online }}{% if p.checked|date:'H:i' != p.time|date:'H:i' %} в {{ p.checked|date:'H:i' }}{% endif %}{% else %}Нет замера устройств{% endif %}">
+          {% if stats.wan %}
+          <span class="net-bin" aria-hidden="true">{% if p.amount == None %}—{% else %}<i style="height:{{ p.amount_height }}%"></i>{% endif %}</span>
+          {% endif %}
+          <span class="net-bin net-host-bin" aria-hidden="true">{% if p.online == None %}—{% else %}<i style="height:{{ p.online_height }}%"></i>{% endif %}</span>
+          <span>{{ p.time|date:"H:i" }}</span>
+        </button>
+        {% endfor %}
+      </div>
+      <div class="net-value" role="status"></div>
+      {% if not stats.wan %}<small>Для графика WAN нужны замеры одного внешнего интерфейса.</small>{% endif %}
+    </div>
+    {% if lan.top %}
+      <div class="net-line"><strong>Трафик устройств</strong><b>{{ lan.total }}</b></div>
+      <small>За 24 ч по счётчикам устройств{% if lan.partial %} · Данные неполные{% endif %}</small>
+      {% for host in lan.top %}
+      <div class="net-rank">
+        <div class="net-line"><b>{{ host.name }}</b><b>{{ host.usage }}</b></div>
+        <small>{{ host.ip|default:"IP неизвестен" }}{% if host.via != 'Другие' %} · {{ host.via }}{% endif %}</small>
+        <div class="net-track"><i style="width:{{ host.percent }}%"></i></div>
+      </div>
+      {% endfor %}
+      {% if lan.rest %}<div class="net-line"><span>Остальные устройства</span><b>{{ lan.rest }}</b></div>{% endif %}
+    {% elif lan.devices %}
+      <small>{% if lan.counters %}Рейтинг появится после двух сопоставимых замеров с трафиком.{% else %}Роутер не передал счётчики устройств.{% endif %}</small>
+    {% endif %}
+    {% if lan.devices %}
+    <div class="net-devices">
+      <strong>Все устройства · {{ lan.devices|length }}</strong>
+      {% for host in lan.devices %}
+      <details>
+        <summary>
+          <span class="status-led {% if host.online %}online{% elif host.online == False %}offline{% else %}unknown{% endif %}"
+                role="img" aria-label="{% if host.online %}Онлайн{% elif host.online == False %}Офлайн{% else %}Нет статуса{% endif %}"></span>
+          <span class="grow">{{ host.name }}<small>{{ host.ip|default:"IP неизвестен" }}{% if host.online and host.via != 'Другие' %} · {{ host.via }}{% endif %}</small></span>
+          {% if host.usage %}<span class="net-bytes">{{ host.usage }}</span>{% endif %}<svg><use href="#i-right"/></svg>
+        </summary>
+        <div class="net-meta">
+          {% if host.kind %}<div class="net-line"><span>Тип устройства</span><b>{{ host.kind }}</b></div>{% endif %}
+          <div class="net-line"><span>MAC</span><b>{{ host.mac }}</b></div>
+          {% if host.signal %}<div class="net-line"><span>Сигнал</span><b>{{ host.signal }} дБм</b></div>{% endif %}
+          {% if host.seen %}<div class="net-line"><span>Замечено в сети</span><b>{{ host.seen|date:"d.m H:i" }}</b></div>{% endif %}
+          {% if host.usage %}<div class="net-line"><span>Трафик по замерам за сутки</span><b>{{ host.usage }}</b></div>{% endif %}
+        </div>
+      </details>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+</details>

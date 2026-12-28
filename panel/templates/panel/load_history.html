@@ -1,0 +1,31 @@
+<details class="net-load" id="router-load">
+  <summary>
+    {% if load.cpu != None %}
+    <span><span class="net-line"><span>Процессор</span><b>{{ load.cpu }} %</b></span>
+      <span class="net-track"><i style="width:{{ load.cpu }}%"></i></span>
+    </span>
+    {% endif %}
+    {% if load.memory != None %}
+    <span><span class="net-line"><span>Память</span><b>{{ load.memory }} %</b></span>
+      <span class="net-track ram"><i style="width:{{ load.memory }}%"></i></span>
+    </span>
+    {% endif %}
+  </summary>
+  <small>Последний замер {{ load.at|date:"d.m H:i" }}</small>
+  {% if stats.has_load %}
+  <div data-activity>
+    <div class="net-line net-legend"><span class="net-in">Процессор</span><span class="net-out">Память</span></div>
+    <div class="net-slots" role="group" aria-label="Нагрузка за сутки">
+      {% for p in stats.points %}
+        <button type="button" aria-pressed="{{ forloop.last|yesno:'true,false' }}"
+                aria-label="{% if p.checked %}{{ p.checked|date:'d.m H:i' }}{% else %}{{ p.time|date:'H:i' }}{% endif %} · ЦП {% if p.cpu != None %}{{ p.cpu }} %{% else %}—{% endif %} · Память {% if p.memory != None %}{{ p.memory }} %{% else %}—{% endif %}">
+          <span class="net-bin" aria-hidden="true">{% if p.cpu == None %}—{% else %}<i style="height:{{ p.cpu }}%"></i>{% endif %}</span>
+          <span class="net-bin net-host-bin" aria-hidden="true">{% if p.memory == None %}—{% else %}<i style="height:{{ p.memory }}%"></i>{% endif %}</span>
+          <span>{{ p.time|date:"H:i" }}</span>
+        </button>
+      {% endfor %}
+    </div>
+    <div class="net-value" role="status"></div>
+  </div>
+  {% else %}<small>История появится после плановой проверки.</small>{% endif %}
+</details>

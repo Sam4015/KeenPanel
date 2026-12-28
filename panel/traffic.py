@@ -40,10 +40,13 @@ def scheduled_sample(c, opener):
     try:
         if not available(c):
             return
-        values = sample(c, opener)
+        from .network_summary import read_hosts, save_snapshot
+        values, host_reply = _sample(c, opener, scheduled=True)
         current = Connection.objects.select_related("wg_peer__router__wireguardlease").filter(pk=c.pk).first()
         if current and available(current) and identity(current) == identity(c):
-            record(current, values, int(time()))
+            now = int(time())
+            record(current, values, now)
+            save_snapshot(current, now, read_hosts(host_reply))
     except Exception as exc:
         logging.getLogger(__name__).warning("Scheduled sample failed for %s (%s)", c.pk, type(exc).__name__)
 
@@ -83,22 +86,35 @@ def exchange(opener, request):
 
 
 def sample(c, opener):
+    return _sample(c, opener, scheduled=False)[0]
+
+
+def _sample(c, opener, *, scheduled):
     """Batch read-only show interface <id> stat, keeping the router's request order."""
     base = c.endpoint.rstrip("/") + "/rci/"
     ids = {key: item.get("rci_id") or item["name"] for key, item in interface_map(c).items()}
     targets = [(key, name) for key, name in ids.items()
                if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,119}", name)]
-    result = {}
-    for start in range(0, len(targets), 64):
+    # Keep optional commands last. A router omitting unsupported trailing
+    # responses can still supply the original interface counters.
+    commands = [{"show": {"interface": {"name": name, "stat": {}}}} for _, name in targets]
+    if scheduled:
+        commands.extend([{"show": {"ip": {"hotspot": {}}}}, {"show": {"associations": {}}}])
+    result, extra = {}, []
+    for start in range(0, len(commands), 64):
         group = targets[start:start + 64]
-        batch = [{"show": {"interface": {"name": name, "stat": {}}}} for _, name in group]
+        batch = commands[start:start + 64]
         request = Request(base, data=json.dumps(batch).encode(), headers={"Content-Type": "application/json"})
         reply = exchange(opener, request)
-        if isinstance(reply, list) and len(reply) == len(group):
-            for (key, name), row in zip(group, reply):
-                if stat := counters(row):
-                    result[key] = stat
-    return result
+        if not isinstance(reply, list) or not len(group) <= len(reply) <= len(batch):
+            continue
+        for (key, name), row in zip(group, reply):
+            if stat := counters(row):
+                result[key] = stat
+        if scheduled:
+            extra.extend(reply[len(group):])
+            extra.extend([None] * (len(batch)-len(reply)))
+    return result, extra
 
 
 def record(c, values, now):
