@@ -31,6 +31,9 @@ small,.helptext { display:block; font-size:12px; margin-top:3px }
 a { color:var(--blue); text-decoration:none; font-weight:600 }
 button,input,textarea,select { font:inherit; color:inherit; border:0 }
 button,select,summary { cursor:pointer }
+:where(button, a, summary, label, [role=button], input[type=submit], input[type=button]) {
+  -webkit-tap-highlight-color:transparent;
+}
 button { background:none; padding:0; font-weight:600 }
 button:disabled { opacity:.62; cursor:not-allowed }
 :focus-visible { outline:3px solid var(--blue); outline-offset:3px }
@@ -446,7 +449,9 @@ input:is([type=checkbox],[type=radio]) { width:20px; height:20px; flex:none; mar
 .event-bell:has([data-count]:not([hidden])) { background:var(--soft); color:var(--blue) }
 .event-bell [data-count] { position:absolute; right:-4px; top:-3px; border:2px solid var(--surface); background:#c33049; color:white; border-radius:14px; min-width:21px; padding:0 4px; font-size:11px; line-height:17px; font-variant-numeric:tabular-nums }
 #events { position:fixed; margin:0; inset:12px 12px auto auto; width:min(440px,calc(100% - 24px)); padding:0; background:var(--surface); overflow:hidden; max-height:calc(100dvh - 24px); text-align:left }
-#events[open] { display:flex; flex-direction:column; gap:0 }
+/* The dialog stays visible during its exit transition after [open] is removed. */
+#events { flex-direction:column; gap:0 }
+#events[open] { display:flex }
 #events::backdrop { background:#081d384d }
 #events>.between { padding:14px 14px 6px 20px }
 #events h2 { font-size:20px; margin:0 }
@@ -495,29 +500,18 @@ form.check[aria-busy=true] button { color:var(--blue) }
 @media (prefers-reduced-motion:no-preference) {
   form.check[aria-busy=true] svg { animation:checking 860ms linear infinite }
   @keyframes checking { to { transform:rotate(1turn) } }
-  :root {
-    --ease-out:cubic-bezier(.22,.76,.28,1);
-    --page-ease:var(--ease-out); --page-in:205ms; --page-out:165ms; --distance:18px;
-    --travel:var(--distance);
-  }
-  :root[data-tab-transition] {
-    --page-ease:cubic-bezier(.32,0,.24,1); --page-in:270ms; --page-out:var(--page-in); --distance:10px;
-  }
-  :root[data-back] { --travel:calc(-1 * var(--distance)) }
+  :root { --ease-out:cubic-bezier(.22,.76,.28,1); --travel:18px }
+  :root[data-back] { --travel:-18px }
   .app-frame .shell { view-transition-name:content }
   /* Keep long pages underneath the fixed bar throughout the transition. */
   .mobile-nav { view-transition-name:mobile-bar }
   .mobile-nav [aria-current] .nav-marker { view-transition-name:selection }
   ::view-transition-group(mobile-bar) { z-index:1 }
   ::view-transition-group(selection) { z-index:2 }
-  ::view-transition-group(*) { animation-duration:var(--page-in); animation-timing-function:var(--page-ease) }
-  ::view-transition-old(content) { animation:depart var(--page-out) var(--page-ease) both }
-  ::view-transition-new(content) { animation:arrive var(--page-in) var(--page-ease) both }
+  ::view-transition-group(*) { animation-duration:205ms; animation-timing-function:var(--ease-out) }
+  ::view-transition-old(content) { animation:depart 165ms var(--ease-out) both }
+  ::view-transition-new(content) { animation:arrive 205ms var(--ease-out) both }
   ::view-transition-old(content),::view-transition-new(content) { height:100%; object-fit:none; object-position:center top }
-  /* Blend matching frames without a dip in brightness halfway through a tab change. */
-  :root[data-tab-transition]::view-transition-image-pair(content) { isolation:isolate }
-  :root[data-tab-transition]::view-transition-old(content),
-  :root[data-tab-transition]::view-transition-new(content) { mix-blend-mode:plus-lighter }
   @keyframes arrive { from { opacity:0; transform:translateX(var(--travel)) } }
   @keyframes depart { to { opacity:0; transform:translateX(calc(var(--travel) * -.6)) } }
   @supports not (view-transition-name:content) {

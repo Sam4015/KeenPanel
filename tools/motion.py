@@ -36,7 +36,6 @@ class MotionTests(StaticLiveServerTestCase):
           window.addEventListener('pagereveal', event => {
             window.hasTransition = !!event.viewTransition;
             event.viewTransition?.ready.then(() => {
-              window.tabMotion = document.documentElement.hasAttribute("data-tab-transition");
               window.timing = Object.fromEntries(document.getAnimations()
                 .filter(a => ["arrive", "depart"].includes(a.animationName))
                 .map(a => [a.animationName, a.effect.getTiming().duration]));
@@ -47,15 +46,36 @@ class MotionTests(StaticLiveServerTestCase):
         page.goto(self.live_server_url + "/")
         return page
 
-    def test_main_tabs_crossfade_in_sync(self):
+    def test_notifications_keep_layout_while_closing(self):
+        for width in (390, 1280):
+            with self.subTest(width=width):
+                page = self.page(width)
+                page.click("[data-bell]")
+                page.wait_for_function('!document.querySelector("#events").getAnimations().length')
+                before, closing = page.locator("#events").evaluate("""box => {
+                    const tabs = box.querySelector(".event-tabs");
+                    const width = tabs.offsetWidth;
+                    box.querySelector("[data-dismiss]").click();
+                    return [width, tabs.offsetWidth];
+                }""")
+                self.assertGreater(before, 0)
+                self.assertEqual(before, closing)
+                page.wait_for_selector("#events", state="hidden")
+                page.click("[data-bell]")
+                page.keyboard.press("Escape")
+                page.wait_for_selector("#events", state="hidden")
+                page.close()
+        self.assertFalse(self.errors)
+
+    def test_main_tabs_use_fast_transition(self):
         page = self.page(390)
         for path, reverse in [("/clients/", False), ("/settings/", False), ("/", True)]:
             page.click(f'.mobile-nav a[href="{path}"]')
-            page.wait_for_function("window.tabMotion === true")
+            page.wait_for_function("window.timing !== undefined")
             self.assertEqual(page.evaluate("window.reverseMotion"), reverse)
             timing = page.evaluate("window.timing")
-            self.assertEqual(timing["arrive"], timing["depart"])
-            page.wait_for_function('!document.documentElement.hasAttribute("data-tab-transition")')
+            self.assertEqual(timing, {"arrive": 205, "depart": 165})
+            page.wait_for_function("!document.activeViewTransition")
         self.assertFalse(self.errors)
 
     @patch("panel.urls.refresh_connection", return_value=None)
@@ -79,7 +99,6 @@ class MotionTests(StaticLiveServerTestCase):
         self.assertEqual(page.input_value("[data-search]"), "Дом")
         page.click(".client-row:visible .row-actions a")
         page.wait_for_selector("[data-router-card]")
-        page.wait_for_function("window.tabMotion === false")
         page.click("[data-open-router-rename-dialog]")
         page.fill("#client-name-input", "Новый дом")
         self.assertFalse(page.evaluate("refreshContent()"))
