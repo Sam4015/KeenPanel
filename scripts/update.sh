@@ -189,25 +189,6 @@ for path in "$TMP_DIR/source/manage.py" "$TMP_DIR/source/requirements.txt" "$TMP
     }
 done
 
-# Single-use card health check on the running release. Never install or restart.
-if [[ "$SOURCE_REF" != main ]]; then
-    [[ "$SERVICE_USER" == keenetic-webpanel && -f /etc/keen-wg/panel.env && "$APP_DIR" == "$SERVICE_WORKDIR" ]]
-    [[ "$DATABASE_FILE" == /var/lib/keenetic-webpanel/data.sqlite3 ]]
-    systemctl is-active --quiet keen-wg.service
-    systemctl is-active --quiet keenetic-panel.service
-    systemctl show keen-wg-check.timer -p ActiveState -p LastTriggerUSec
-    systemctl show keen-wg-check.service -p Result -p ExecMainExitTimestamp
-    for part in panel/traffic.py panel/network_summary.py panel/templates/panel/local_network.html panel/templates/panel/router.html; do
-        cmp "$APP_DIR/$part" "$TMP_DIR/source/$part"
-    done
-    systemd-run --quiet --pipe --wait --collect --uid="$SERVICE_USER" --working-directory="$APP_DIR" \
-        -p "EnvironmentFile=$ENV_FILE" -p EnvironmentFile=/etc/keen-wg/panel.env \
-        -p NoNewPrivileges=yes -p UMask=0077 -p RuntimeMaxSec=300 \
-        "$VENV_DIR/bin/python" -B "$APP_DIR/manage.py" shell --no-imports \
-        < "$TMP_DIR/source/scripts/once-card-stats.py"
-    exit 0
-fi
-
 # A hub has its own timers, ACLs and privileged helper. Never apply the
 # recursive ownership changes or ordinary SQLite rollback to that layout.
 if [[ -e /etc/keen-wg/panel.env || "$ENVIRONMENT_FILES" == *"/etc/keen-wg/"* ]] || systemctl is-active --quiet keen-wg.service; then
