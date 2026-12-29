@@ -723,12 +723,11 @@ def quick_apps(peer, apps):
 
 
 class AppForm(forms.ModelForm):
-    lan_ip = forms.ChoiceField(label="Адрес приложения", required=False)
-    port = forms.IntegerField(
-        label="Порт", min_value=1, max_value=65535,
-        help_text="Любой порт от 1 до 65535. Сервис должен отвечать на выбранном IP. "
-                  "Для HTTPS нужен доверенный сертификат на этот IP.",
-    )
+    lan_ip = forms.ChoiceField(label="Адрес приложения", required=False, widget=forms.RadioSelect)
+    scheme = forms.ChoiceField(label="Протокол", choices=LocalApp._meta.get_field("scheme").choices,
+                               widget=forms.RadioSelect)
+    port = forms.IntegerField(label="Порт", min_value=1, max_value=65535,
+                              widget=forms.NumberInput(attrs={"inputmode": "numeric"}))
     login = forms.CharField(label="Логин приложения", required=False, max_length=150,
                             widget=forms.TextInput(attrs={"autocomplete": "off"}))
     password = forms.CharField(label="Пароль приложения", required=False, strip=False, max_length=512,
@@ -757,23 +756,23 @@ class AppForm(forms.ModelForm):
         self.fields["login_mode"].choices = choices
         address = self.fields["lan_ip"]
         peer = self.instance.peer
-        address.choices = [("", f"Адрес туннеля · {peer.ip}")]
         try:
             self.lan = application_lan(peer)
+            # Keep the configured fallback selectable, but never guess a custom app's IP.
+            if self.instance._state.adding and preset not in APP_PRESETS:
+                self.initial["lan_ip"] = application_lan(peer, confirmed_only=True)
         except HubError as exc:
             self.lan = ""
             address.help_text = str(exc)
-        if self.lan:
-            address.choices += [(self.lan, f"Домашняя сеть · {self.lan}")]
-            address.help_text = "Оба адреса доступны через AmneziaWG. Выберите адрес туннеля, если приложение слушает только на нём."
-        elif not address.help_text:
-            address.help_text = "Используем адрес туннеля. Для домашней сети нужен один подтверждённый адрес и изоляция на хабе."
+        address.choices = ([(self.lan, "Локальный IP")] if self.lan else []) + [("", "IP туннеля")]
         self.stale_address = bool(self.instance.lan_ip and self.instance.lan_ip != self.lan)
         if self.stale_address:
             self.initial["lan_ip"] = self.lan
-        if self.instance._state.adding and preset in APP_PRESETS:
-            name, port = APP_PRESETS[preset]
-            self.initial.update(name=name, port=port, scheme="http", lan_ip=self.lan)
+        if self.instance._state.adding:
+            self.initial["scheme"] = "http"
+            if preset in APP_PRESETS:
+                name, port = APP_PRESETS[preset]
+                self.initial.update(name=name, port=port, lan_ip=self.lan)
         if self.is_bound and "lan_ip" not in self.data:
             self.data = self.data.copy()
             self.data["lan_ip"] = self.initial.get("lan_ip") or ""
@@ -801,7 +800,6 @@ class AppForm(forms.ModelForm):
             self.port_defaults = dict(APP_PRESETS.values())
             self.port_defaults["HydraRoute Neo"] = APP_PRESETS["hydra"][1]
             self.fields["name"].widget.attrs["list"] = "wg-app-ports"
-            self.fields["name"].help_text = "Выберите приложение из списка или введите своё название."
             self.fields["port"].required = False
 
     def clean_port(self):

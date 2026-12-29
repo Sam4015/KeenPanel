@@ -104,6 +104,8 @@ function bindFields(scope) {
       const useRouter = Boolean(shared?.checked);
       if (own) own.hidden = useRouter;
       mode.disabled = useRouter;
+      const preview = own?.querySelector("[data-login-preview]");
+      if (preview) preview.textContent = mode.value === "manual" ? "Вручную" : "Автовход";
       const manual = useRouter || mode.value === "manual";
       const hint = mode.form.querySelector("[data-login-hint]");
       if (hint) hint.textContent = ({
@@ -148,9 +150,10 @@ function bindFields(scope) {
 
   scope.querySelectorAll("[data-target-preview]").forEach(preview => {
     const form = preview.closest("form");
-    const {scheme, lan_ip, port} = form.elements;
+    const {scheme, lan_ip} = form.elements;
     function showTarget() {
-      preview.textContent = scheme.value.toUpperCase() + " · " + (lan_ip.value || preview.dataset.ip) + ":" + (port.value || "…");
+      const ip = lan_ip.value || "IP туннеля · " + preview.dataset.ip;
+      preview.textContent = scheme.value.toUpperCase() + " · " + ip;
     }
     form.addEventListener("input", showTarget);
     showTarget();

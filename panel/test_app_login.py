@@ -365,6 +365,46 @@ class AppLoginTests(TransactionTestCase):
         self.client.post(url, {"quick_app": awg["token"], "router_password": awg["consent"]}, secure=True)
         self.assertFalse(self.peer.apps.exists())
 
+    @override_settings(WG_LAN_SLOTS=2)
+    def test_compact_custom_app_prefers_confirmed_home_and_keeps_saved_settings(self):
+        self.password_card("192.168.3.1")
+        url = self.path + "add/?preset=custom"
+        page = self.client.get(url, secure=True)
+        form = page.context["form"]
+        self.assertEqual((form["scheme"].value(), form["lan_ip"].value()), ("http", "192.168.3.1"))
+        self.assertContains(page, 'name="router_password"', count=1)
+        self.assertContains(page, "Использовать данные роутера")
+        self.assertNotContains(page, PASSWORD)
+        self.assertNotContains(page, "Любой порт от")
+        self.assertNotRegex(page.content.decode(), r'name="router_password"[^>]* checked')
+        self.assertContains(page, 'class="app-options" data-own-login>')
+        self.assertContains(page, 'class="app-options">')
+        data = {"name": "Demo", "scheme": "http", "port": "8088"}
+        self.assertEqual(self.client.post(url, data, secure=True).status_code, 302)
+        app = self.peer.apps.get()
+        self.assertEqual((app.lan_ip, app.login_mode, app.encrypted_credentials), ("192.168.3.1", "manual", ""))
+        self.assertEqual(self.client.post(url, dict(data, name="Other", scheme="https", lan_ip="",
+                                                       router_password=form.consent), secure=True).status_code, 302)
+        tunnel = self.peer.apps.get(lan_ip="")
+        page = self.client.get(f"{self.path}{tunnel.pk}/", secure=True)
+        saved = page.context["form"]
+        self.assertEqual((saved["scheme"].value(), saved["lan_ip"].value()), ("https", ""))
+        self.assertRegex(page.content.decode(), r'name="router_password"[^>]* checked')
+        self.assertNotContains(page, PASSWORD)
+
+    @override_settings(WG_LAN_SLOTS=2)
+    def test_custom_app_without_verified_home_and_errors(self):
+        url = self.path + "add/?preset=custom"
+        page = self.client.get(url, secure=True)
+        self.assertEqual(page.context["form"]["lan_ip"].value(), "")
+        self.assertContains(page, "IP туннеля")
+        self.assertNotContains(page, 'name="router_password"')
+        failed = self.client.post(url, {"name": "Demo", "port": 8000, "login_mode": "web",
+                                         "scheme": "http", "lan_ip": "127.0.0.1"}, secure=True)
+        self.assertContains(failed, 'class="app-options" open>')
+        self.assertContains(failed, 'data-own-login open>')
+        self.assertFalse(self.peer.apps.exists())
+
     def shared_custom(self):
         url = self.path + "add/?preset=custom"
         form = self.client.get(url, secure=True).context["form"]

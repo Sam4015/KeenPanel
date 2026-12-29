@@ -67,6 +67,15 @@ class NetworkTests(TestCase):
         for label in ("Без перезагрузки", "Сетевые интерфейсы", "Локальная сеть", "Активность за сутки"):
             self.assertContains(page, label)
 
+    def test_client_columns_group_independent_stacks(self):
+        net.save_snapshot(self.c, self.now, net.normalize([HOST], []))
+        page = self.client.get(self.path, secure=True)
+        _, overview, apps = page.content.decode().split('<div class="client-column">')
+        for marker in ('class="card hero"', 'class="card net-wan"', 'id="net-activity"'):
+            self.assertIn(marker, overview)
+        for marker in ('id="apps"', 'id="channels"', 'id="local-network"'):
+            self.assertIn(marker, apps)
+
     def test_hotspot_totals_belong_to_host_and_ap_maps_to_its_radio(self):
         wireless = normalize_interfaces([
             {"id": "WifiMaster0", "channel": "153", "type": "WifiMaster"},

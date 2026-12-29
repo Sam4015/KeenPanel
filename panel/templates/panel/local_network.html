@@ -66,25 +66,3 @@
     <p class="net-note">{% if stats.missing_hosts %}Роутер не передал список устройств при последней проверке.{% elif connected != 'online' %}Ждём подключения к роутеру.{% else %}Список устройств появится после первой успешной проверки.{% endif %}</p>
   {% endif %}
 </section>
-{% if lan or stats.wan %}
-<details class="card net-fold net-activity" id="net-activity">
-  <summary><svg><use href="#i-chart"/></svg><span class="grow">Активность за сутки</span><svg><use href="#i-right"/></svg></summary>
-    <div class="net-chart" data-activity>
-      <div class="net-line net-legend">{% if stats.wan %}<span class="net-in">Трафик WAN за 3 ч</span>{% endif %}<span class="net-out">Устройств онлайн</span></div>
-      <div class="net-slots" role="group" aria-label="Замеры за сутки">
-        {% for p in stats.points %}
-        <button type="button" aria-pressed="{{ forloop.last|yesno:'true,false' }}"
-                aria-label="{{ p.start|date:'H:i' }}–{{ p.time|date:'H:i' }}{% if stats.wan %} · {{ p.usage|default:'Нет замера WAN' }}{% if p.partial %} за часть интервала{% endif %}{% endif %} · {% if p.online != None %}Онлайн {{ p.online }}{% if p.checked|date:'H:i' != p.time|date:'H:i' %} в {{ p.checked|date:'H:i' }}{% endif %}{% else %}Нет замера устройств{% endif %}">
-          {% if stats.wan %}
-          <span class="net-bin" aria-hidden="true">{% if p.amount == None %}—{% else %}<i style="height:{{ p.amount_height }}%"></i>{% endif %}</span>
-          {% endif %}
-          <span class="net-bin net-host-bin" aria-hidden="true">{% if p.online == None %}—{% else %}<i style="height:{{ p.online_height }}%"></i>{% endif %}</span>
-          <span>{{ p.time|date:"H:i" }}</span>
-        </button>
-        {% endfor %}
-      </div>
-      <div class="net-value" role="status"></div>
-      {% if not stats.wan %}<small>Для графика WAN нужны замеры одного внешнего интерфейса.</small>{% endif %}
-    </div>
-</details>
-{% endif %}

@@ -115,6 +115,7 @@ svg { width:19px; height:19px; flex:none; fill:none; stroke:currentColor; stroke
 .back-row { margin:-10px 0 10px }
 .back-row .square { margin-right:-9px }
 .client-layout { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--gap); align-items:start }
+.client-column { display:grid; gap:var(--gap); grid-template-columns:minmax(0,1fr) }
 .identity { align-items:flex-start }
 .identity .grow { align-self:center }
 .identity h1 { font-size:26px }
@@ -286,6 +287,46 @@ input:is([type=checkbox],[type=radio]) { width:20px; height:20px; flex:none; mar
 .app-extra { margin:14px 0; border-block:1px solid var(--line) }
 .app-intro { color:var(--muted) }
 .app-config .primary { width:100% }
+.app-basics { display:grid; grid-template-columns:1fr minmax(94px,30%); gap:12px; margin-bottom:16px }
+.app-basics input[type=number] { appearance:textfield }
+.app-basics input::-webkit-inner-spin-button { appearance:none }
+.app-options,.app-compact .app-password-switch { border-top:1px solid var(--line) }
+.app-options summary { display:flex; align-items:center; gap:7px; min-height:56px; padding:10px 0; list-style:none; font-weight:600 }
+.app-options summary::-webkit-details-marker { display:none }
+.app-options summary svg { color:var(--blue); width:17px }
+.app-options[open] summary svg:last-child { transform:rotate(180deg) }
+.app-options summary small { margin:0 0 0 auto; text-align:right; font-size:13px }
+.app-options legend { font-size:14px; padding:0 0 7px }
+.app-options fieldset label { position:relative; cursor:pointer; margin:0 }
+.app-options fieldset input { position:absolute; opacity:0 }
+.app-options fieldset label>span { display:flex; align-items:center; min-height:43px; padding:6px 10px; border-radius:10px; color:var(--muted) }
+.app-options fieldset input:checked+span { color:var(--blue); background:var(--soft) }
+.app-options fieldset input:focus-visible+span { outline:2px solid var(--blue) }
+.app-protocol { display:grid; grid-template-columns:1fr 1fr; gap:4px; background:var(--bg); padding:4px; border-radius:13px }
+.app-protocol span { justify-content:center }
+.app-options:not(:has(input[value=https]:checked)) .app-cert { display:none }
+.app-host { margin:14px 0 }
+.app-host label>span { justify-content:space-between; gap:6px }
+.app-host span span { font-size:13px; font-weight:400 }
+.app-host input:not(:checked)+span svg { visibility:hidden }
+.app-compact .app-password-switch { padding:14px 0; margin:0; font-size:14px }
+.app-compact .primary { margin-top:6px }
+.app-compact .app-toggle { margin-bottom:12px }
+@media(max-width:390px) {
+  .app-options summary { gap:5px; font-size:13px }
+  .app-options summary small { font-size:12px }
+  .app-heading h1 { font-size:20px }
+  .app-basics { gap:8px; grid-template-columns:1fr 86px }
+  .app-host label>span { padding-inline:5px; font-size:13px }
+}
+@media(max-width:355px) {
+  .app-options summary svg:first-child { display:none }
+  .app-basics { grid-template-columns:1fr }
+  .app-compact .app-password-switch { font-size:13px }
+}
+@media(forced-colors:active) {
+  .app-options fieldset input:checked+span { border:2px solid Highlight }
+}
 
 /* Network overview, clients and domains */
 .summary-bar { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap }
@@ -347,7 +388,10 @@ h1:has(> .count) { display:flex; align-items:center; gap:10px }
   :root { --gap:12px; --pad:16px }
   .shell { width:min(600px,100%); padding-inline:16px }
   .client-layout,.grid,.chart-grid { grid-template-columns:1fr }
-  .client-layout { gap:12px }
+  .client-column { display:contents }
+  .client-layout .net-wan { order:1 }
+  .client-layout .net-lan { order:2 }
+  .client-layout .net-activity { order:3 }
   .client-table { display:grid; gap:var(--gap); padding:0; border:0; background:none }
   .table-head,.quick-links:empty { display:none }
   .client-row { background:var(--surface); padding:var(--pad); border-radius:18px; border:1px solid var(--line); grid-template-columns:1fr 1fr; gap:14px }
