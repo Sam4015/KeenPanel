@@ -104,28 +104,51 @@
 }
 
 /* Saved WAN and LAN observations in the client card. */
-.network > .net-head { display:grid; grid-template-columns:auto 1fr auto }
-.net-head>svg { grid-area:1/3 }
-details[open]>.net-head>svg { transform:rotate(90deg) }
-.net-summary { display:block; grid-column:1/-1 }
+.net-overview { grid-column:1/-1; display:grid; gap:var(--gap); grid-template-columns:minmax(0,1fr); align-items:start; font-variant-numeric:tabular-nums }
+.net-overview .card { container:local / inline-size }
+.net-wan { background:linear-gradient(115deg,var(--surface) 30%,var(--tint)) }
+.net-title h2 { display:flex; align-items:center; gap:8px; font-size:16px }
+.net-title svg,.net-in { color:var(--blue) }
+.net-wan h2 svg,.net-out { color:var(--teal) }
+.net-title small,.net-fold>summary small { margin:0; text-align:right }
+.net-fold>summary { display:flex; align-items:center; list-style:none; gap:8px; font-size:13px; color:var(--blue); min-height:46px; padding:0 }
+.net-fold>summary>svg:first-child { width:17px }
+.net-fold>summary>svg:last-child { margin:0 }
+.net-wan .net-fold,.net-lan .net-fold { margin-top:15px; border-top:1px solid var(--line); margin-bottom:calc(-1 * var(--pad)) }
+.net-wan .net-fold[open],.net-lan .net-fold[open] { margin-bottom:0 }
 .net-line { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:4px 8px; color:var(--muted); font-weight:400; font-size:12px }
-.net-line strong { color:var(--text); font-weight:650; font-size:15px }
+.net-line strong { color:var(--text); font-weight:650; font-size:14px }
 .net-line b,.net-bytes { color:var(--text); font-weight:600; font-size:13px }
-.net-summary small { text-align:right }
-.net-bar { display:flex; gap:3px; height:7px; border-radius:8px; overflow:hidden; margin:7px 0 }
-.net-bar i,.net-key span::before { background:var(--blue) }
-.net-bar i:nth-child(2),.net-key span:nth-child(2)::before { background:var(--teal) }
-.net-bar i:nth-child(3),.net-key span:nth-child(3)::before { background:var(--purple) }
-.net-bar i:nth-child(4),.net-key span:nth-child(4)::before { background:var(--amber) }
-.net-bar i:nth-child(5),.net-key span:nth-child(5)::before { background:var(--green) }
-.net-bar i:nth-child(6),.net-key span:nth-child(6)::before { background:var(--muted) }
+.net-total { margin:12px 0 10px }
+.net-total strong { font-size:28px; line-height:1.24; letter-spacing:-1px }
+.net-flow strong { font-size:inherit; color:inherit }
+.net-flow span { white-space:nowrap }
+.net-note { font-size:13px; color:var(--muted); margin:12px 0 0 }
+.net-bar { display:flex; gap:3px; height:8px; border-radius:10px; overflow:hidden; margin:9px 0 }
+.net-counts { display:grid; grid-template-columns:repeat(3,1fr); margin:14px 0 12px }
+.net-counts>div+div { border-left:1px solid var(--line); padding-left:16px }
+.net-counts small { margin:0 }
+.net-counts strong { display:block; line-height:1.2; margin-top:3px; font-size:22px; letter-spacing:-.6px }
+.net-counts div:first-child strong { color:var(--green) }
+.net-medium { --medium:var(--blue); --tile:var(--soft) }
+.net-medium[data-via="2,4 ГГц"],.net-bar .sent { --medium:var(--teal); --tile:var(--foam) }
+.net-medium[data-via="Кабель"] { --medium:var(--purple); --tile:var(--lilac) }
+.net-medium[data-via="6 ГГц"] { --medium:var(--amber) }
+.net-medium[data-via="Wi-Fi"] { --medium:var(--green); --tile:var(--mint) }
+.net-medium[data-via="Другие"] { --medium:var(--muted); --tile:var(--bg) }
+.net-bar i,.net-key span::before { background:var(--medium,var(--blue)) }
 .net-key span::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:5px; vertical-align:1px }
-.net-in { color:var(--blue) }
-.net-line .net-out { color:var(--teal) }
-.net-body { container:local / inline-size }
-.net-chart,.net-devices { border-top:1px solid var(--line); margin-top:16px; padding-top:14px }
-.net-chart { padding-bottom:14px; margin-bottom:12px; border-bottom:1px solid var(--line) }
-.net-legend { margin:12px 0 6px }
+.net-activity.card { padding-block:0 }
+.net-bin i[style="height:0%"] { min-height:0 }
+.net-chart { padding-bottom:var(--pad) }
+.net-legend { margin:2px 0 6px }
+@media(min-width:781px) {
+  .net-overview { grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:auto 1fr }
+  .net-activity>summary { min-height:56px; font-size:16px; color:var(--text) }
+  .net-activity>summary>svg:first-child { color:var(--blue) }
+  .net-overview:not(:has(#network[open])) .net-lan { grid-column:2; grid-row:1/3 }
+  .net-wan:has(#network[open]) { grid-column:1/-1 }
+}
 .net-slots { display:grid; grid-template-columns:repeat(8,1fr); margin:0 -4px }
 .net-slots button { display:grid; gap:5px; font-size:11px; font-weight:500; color:var(--muted); padding:6px 0; border-radius:8px }
 .net-slots button[aria-pressed=true] { color:var(--text); background:var(--soft) }
@@ -135,22 +158,31 @@ details[open]>.net-head>svg { transform:rotate(90deg) }
 .net-slots button[aria-pressed=true] i { opacity:1 }
 .net-value { margin-top:8px; background:var(--tint); padding:8px; border-radius:9px; font-size:12px; color:var(--blue); text-align:center }
 .net-value:empty { display:none }
-.net-rank { margin:12px 0 }
+.net-ranking { margin-top:16px; padding-top:15px; border-top:1px solid var(--line) }
+.net-rank { margin:13px 0 }
+.net-rank summary { list-style:none; display:flex; align-items:start; gap:10px; padding:0 }
+.net-icon { display:grid; place-items:center; width:34px; height:34px; border-radius:11px; margin-top:2px; color:var(--medium); background:var(--tile) }
+.net-rank small { margin:2px 0 0; font-size:11.5px }
 .net-rank .net-line,.net-meta .net-line { flex-wrap:nowrap }
 .net-line b:last-child { white-space:nowrap; flex:none }
-.net-track { height:5px; background:var(--line); border-radius:4px; margin-top:5px }
-.net-track i { display:block; background:var(--blue); height:100%; border-radius:4px }
-.net-rank:nth-child(2 of .net-rank) i { background:var(--teal) }
-.net-rank:nth-child(3 of .net-rank) i { background:var(--purple) }
-.net-devices>strong { display:block; margin-bottom:8px }
+.net-track { display:block; height:5px; background:var(--line); border-radius:4px; margin-top:6px; overflow:hidden }
+.net-track i { display:block; background:var(--medium); height:100%; border-radius:4px }
+.net-rank .net-meta { margin:8px 0 4px 44px; background:var(--bg); border-radius:10px; padding:8px 10px }
+.net-rest { margin:0 0 8px 44px }
+.net-rest b { color:inherit }
+.net-devices { max-height:min(65vh,520px); overflow:auto; scrollbar-color:var(--edge) transparent }
 .net-devices details { border-top:1px solid var(--line) }
 .net-devices summary { display:flex; align-items:center; gap:7px; list-style:none; font-size:13px }
 .net-devices summary small { margin:0; font-size:12px }
 .net-meta { padding:2px 0 12px 18px; display:grid; gap:5px }
 @container local (max-width:305px) {
   .net-slots button { font-size:10px }
+  .net-flow,.net-key,.net-title small { font-size:11px; gap:4px }
+  .net-title h2 { font-size:15px }
   .net-bytes,.net-line b { font-size:12px }
 }
+.net-summary { display:block; grid-column:1/-1 }
+details[open]>.net-head>svg { transform:rotate(90deg) }
 .channel > .net-head { display:grid; grid-template-columns:auto 1fr auto auto }
 .channel > .net-head > svg { grid-area:1/-2 }
 .tunnel-strip { display:flex; gap:2px; margin-bottom:5px }

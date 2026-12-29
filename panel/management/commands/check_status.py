@@ -454,6 +454,9 @@ def normalize_interfaces(data):
             "uptime_seconds": uptime,
             "uptime_display": _interface_uptime(uptime),
             "rci_id": str(item.get("id") or name)[:120],
+            **({key: item[key] for key in ("channel", "band", "frequency")
+                if isinstance(item.get(key), (int, str)) and len(str(item[key])) < 20}
+               if str(item.get("id", "")).startswith("WifiMaster") else {}),
             **({"wan": True} if item.get("global") in (True, "yes", "true")
                and item.get("security-level") == "public" else {}),
             **({"default_route": True} if item.get("defaultgw") in (True, "yes", "true")
@@ -625,9 +628,9 @@ def read_status(connection, *, timeout=15, upgrade=False, manual_https=False, pa
     return fields
 
 
-def refresh_connection(connection, *, manual_https=False, scheduled=False):
+def refresh_connection(connection, *, manual_https=False, scheduled=False, sample_network=False):
     if not connection.wg_peer_id:
-        return _refresh(connection, manual_https, scheduled=scheduled)
+        return _refresh(connection, manual_https, scheduled=scheduled, sample_network=sample_network)
     try:
         with login_lock(connection.wg_peer_id):
             # A queued job may outlive its profile, a password change or a rekey.
@@ -641,12 +644,12 @@ def refresh_connection(connection, *, manual_https=False, scheduled=False):
                     username=connection.username, password=connection.password,
                     auth_method=connection.auth_method).exists():
                 return connection
-            return _refresh(connection, manual_https, scheduled=scheduled)
+            return _refresh(connection, manual_https, scheduled=scheduled, sample_network=sample_network)
     except LoginBusy:
         return connection
 
 
-def _refresh(connection, manual_https, paired_name=None, *, scheduled=False):
+def _refresh(connection, manual_https, paired_name=None, *, scheduled=False, sample_network=False):
     checked_session = {}
     was_retrying = bool(connection.wg_retry_at)
     previous_check = connection.checked_at
@@ -700,10 +703,10 @@ def _refresh(connection, manual_https, paired_name=None, *, scheduled=False):
     else:
         connection.save(update_fields=list(fields))
         updated = True
-    if scheduled and updated and checked_session:
+    if (scheduled or sample_network) and updated and checked_session:
         from panel.traffic import identity, scheduled_sample
         opener = checked_session["opener"]
-        if connection.wg_peer_id:
+        if scheduled and connection.wg_peer_id:
             from panel.wg_firewall import sync_firewalls
             sync_firewalls(connection.wg_peer_id, checked_session=(identity(connection), opener))
         if "interfaces_data" in fields:

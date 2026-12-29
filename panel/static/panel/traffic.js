@@ -318,6 +318,8 @@
   function mount() {
     document.querySelectorAll("[data-traffic-url]").forEach(init);
     document.querySelectorAll("[data-activity]").forEach(chart => {
+      const section = chart.closest("details");
+      if (section && matchMedia("(min-width:781px)").matches) section.open = true;
       const buttons = chart.querySelectorAll("button");
       function select(button) {
         buttons.forEach(b => b.setAttribute("aria-pressed", String(b === button)));

@@ -67,6 +67,47 @@ class NetworkTests(TestCase):
         for label in ("Без перезагрузки", "Сетевые интерфейсы", "Локальная сеть", "Активность за сутки"):
             self.assertContains(page, label)
 
+    def test_hotspot_totals_belong_to_host_and_ap_maps_to_its_radio(self):
+        wireless = normalize_interfaces([
+            {"id": "WifiMaster0", "channel": "153", "type": "WifiMaster"},
+            {"id": "WifiMaster1", "channel": 3, "type": "WifiMaster"}])
+        host = dict(HOST, interface={"id": "Bridge0", "name": "Home"}, rxbytes=100,
+                    txbytes=20, ap="WifiMaster1/AccessPoint0")
+        station = {"mac": MAC, "ap": "WifiMaster0/AccessPoint1", "rxbytes": 870, "txbytes": 920}
+        def snapshot():
+            return net.read_hosts([{"host": [host]}, {"station": [station]}], wireless)
+        first = snapshot()
+        self.assertEqual(first[MAC]["counts"], [100, 20])
+        self.assertEqual(first[MAC]["medium"], "5")
+        station.clear()
+        host.update(rxbytes=200, txbytes=45)
+        second = snapshot()
+        self.assertEqual(second[MAC]["medium"], "2.4")
+        net.save_snapshot(self.c, self.now-10800, first)
+        net.save_snapshot(self.c, self.now, second)
+        page = self.client.get(self.path, secure=True)
+        self.assertContains(page, "125 Б")
+        self.assertContains(page, "Трафик устройств")
+        self.assertContains(page, "2,4 ГГц · 1")
+        self.assertNotContains(page, "<b>Tablet</b>")
+        self.assertContains(page, 'class="net-rank net-medium"')
+        self.assertNotContains(page, 'id="net-devices" open')
+
+    def test_missing_data_does_not_hide_cards_or_invent_traffic(self):
+        page = self.client.get(self.path, secure=True)
+        self.assertContains(page, "Трафик WAN")
+        self.assertContains(page, "Список устройств появится")
+        self.assertNotContains(page, "Трафик устройств")
+        net.save_snapshot(self.c, self.now - 200, None)
+        page = self.client.get(self.path, secure=True)
+        self.assertContains(page, "Роутер не передал список устройств")
+        net.save_snapshot(self.c, self.now, net.normalize([HOST], []))
+        page = self.client.get(self.path, secure=True)
+        self.assertContains(page, "Роутер не передал счётчики")
+        self.assertContains(page, "Все устройства")
+        self.assertNotContains(page, "Трафик устройств")
+        self.assertFalse(TrafficWatch.objects.exists())
+
     def test_bounded_batches_when_host_commands_cross_boundary(self):
         self.c.interfaces_data = normalize_interfaces([dict(UPLINK, name=f"ISP{i}") for i in range(63)])
         opener = Mock()

@@ -46,7 +46,7 @@ def scheduled_sample(c, opener):
         if current and available(current) and identity(current) == identity(c):
             now = int(time())
             record(current, values, now)
-            save_snapshot(current, now, read_hosts(host_reply))
+            save_snapshot(current, now, read_hosts(host_reply, current.interface_items))
     except Exception as exc:
         logging.getLogger(__name__).warning("Scheduled sample failed for %s (%s)", c.pk, type(exc).__name__)
 
@@ -68,6 +68,11 @@ def counters(row):
     for field in ("show", "interface", "stat"):
         if isinstance(row.get(field), dict):
             row = row[field]
+    return byte_pair(row)
+
+
+def byte_pair(row):
+    # A hotspot host has its own byte totals alongside an interface descriptor.
     result = []
     for key in ("rx", "tx"):
         n = row.get(key + "bytes", row.get(key + "-bytes"))

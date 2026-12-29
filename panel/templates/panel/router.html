@@ -1,8 +1,8 @@
 {% extends "panel/base.html" %}
 {% load static %}
 {% block styles %}
-  <link rel="stylesheet" href="{% static 'panel/traffic.css' %}?v=4">
-  <script src="{% static 'panel/traffic.js' %}?v=6" defer></script>
+  <link rel="stylesheet" href="{% static 'panel/traffic.css' %}?v=5">
+  <script src="{% static 'panel/traffic.js' %}?v=7" defer></script>
 {% endblock %}
 {% block title %}{{ client_title }}{% endblock %}
 {% block crumb %}Карточка клиента{% endblock %}
@@ -211,26 +211,34 @@
       {% if not single_tunnel %}<small class="cadence">{% if wg_connection %}Автопроверка RCI через AmneziaWG{% else %}Автопроверка{% endif %} каждые 180 минут</small>{% endif %}
     </section>
     {% if interfaces %}
-    <details class="card network" id="network"{% if request.GET.interfaces %} open{% endif %}>
-      <summary class="net-head"><span class="symbol teal"><svg><use href="#i-pulse"/></svg></span>
-        <span class="grow"><strong>Сетевые интерфейсы</strong><small>{% if interfaces.interfaces_data %}Всего {{ interfaces.interfaces_data|length }} · Активны {{ active_interfaces }}{% else %}Данные не получены{% endif %}</small></span><svg><use href="#i-right"/></svg>
+    <div class="net-overview">
+      <section class="card net-wan">
+        <div class="between net-title">
+          <h2><svg><use href="#i-pulse"/></svg>Трафик WAN</h2>
+          <small>{% if network_summary.wan.partial %}Часть суток{% else %}За 24 часа{% endif %}</small>
+        </div>
         {% if network_summary.wan %}{% with wan=network_summary.wan %}
-        <span class="net-summary">
-          <span class="net-line"><span>{{ wan.name }} · 24 ч</span><strong>{{ wan.total }}</strong></span>
-          {% if wan.incoming or wan.outgoing %}
-          <span class="net-bar" aria-hidden="true"><i style="flex:{{ wan.incoming|stringformat:'d' }}"></i><i style="flex:{{ wan.outgoing|stringformat:'d' }}"></i></span>
-          {% endif %}
-          <span class="net-line"><span class="net-in">↓ Принято {{ wan.rx }}</span><span class="net-out">↑ Отправлено {{ wan.tx }}</span></span>
-          <small>{% if wan.partial %}Часть суток · {% endif %}До {{ network_summary.end|date:"d.m H:i" }}</small>
-        </span>
-        {% endwith %}{% endif %}
-      </summary>
-      {% if connections|length > 1 %}<div class="wg-actions">{% for c in connections %}<a class="secondary" href="?interfaces={{ c.pk }}#network"{% if c == interfaces %} aria-current="true"{% endif %}>{% if c.wg_peer_id %}AmneziaWG{% else %}{{ c.name }} · {{ c.get_method_display }}{% endif %}</a>{% endfor %}</div>{% endif %}
-      {% include "panel/interfaces.html" with c=interfaces %}
-    </details>
-    {% if network_summary.lan %}
-      {% include "panel/local_network.html" with stats=network_summary lan=network_summary.lan only %}
-    {% endif %}
+        <div class="net-line net-total"><strong>{{ wan.total }}</strong><span>{{ wan.name }} · до {{ network_summary.end|date:"d.m H:i" }}</span></div>
+        {% if wan.incoming or wan.outgoing %}
+        <div class="net-bar" aria-hidden="true">
+          {% if wan.incoming %}<i style="flex:{{ wan.incoming|stringformat:'d' }}"></i>{% endif %}
+          {% if wan.outgoing %}<i class="sent" style="flex:{{ wan.outgoing|stringformat:'d' }}"></i>{% endif %}
+        </div>
+        {% endif %}
+        <div class="net-line net-flow"><span class="net-in">↓ Принято <strong>{{ wan.rx }}</strong></span><span class="net-out">↑ Отправлено <strong>{{ wan.tx }}</strong></span></div>
+        {% endwith %}{% else %}
+        <p class="net-note">{% if not interfaces.interfaces_data %}Ждём данные об интерфейсах.{% elif not network_summary.wan_selected %}Основной WAN не определён. Трафик можно посмотреть по каждому интерфейсу.{% else %}Для расчёта нужны два замера одного подключения. Панель выполнит их автоматически.{% endif %}</p>
+        {% endif %}
+        <details class="network net-fold" id="network"{% if request.GET.interfaces %} open{% endif %}>
+          <summary><svg><use href="#i-globe"/></svg><span class="grow">Сетевые интерфейсы</span>
+            {% if interfaces.interfaces_data %}<small title="Активны {{ active_interfaces }} из {{ interfaces.interfaces_data|length }}">{{ interfaces.interfaces_data|length }}</small>{% endif %}<svg><use href="#i-right"/></svg>
+          </summary>
+          {% if connections|length > 1 %}<div class="wg-actions">{% for c in connections %}<a class="secondary" href="?interfaces={{ c.pk }}#network"{% if c == interfaces %} aria-current="true"{% endif %}>{% if c.wg_peer_id %}AmneziaWG{% else %}{{ c.name }} · {{ c.get_method_display }}{% endif %}</a>{% endfor %}</div>{% endif %}
+          {% include "panel/interfaces.html" with c=interfaces %}
+        </details>
+      </section>
+      {% include "panel/local_network.html" with stats=network_summary lan=network_summary.lan connected=interfaces.status only %}
+    </div>
     {% endif %}
   </div>
   {% include "panel/client_menu.html" %}

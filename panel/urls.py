@@ -464,7 +464,7 @@ def router_add(request):
                         domain=host,
                     )
             try:
-                connection = refresh_connection(connection) or connection
+                connection = refresh_connection(connection, sample_network=True) or connection
             except Exception:
                 # The client and its first connection are already committed;
                 # a network or parser failure must not turn a successful save
@@ -564,7 +564,7 @@ def connection_add(request, pk):
         connection = form.save(commit=False)
         connection.router = router
         connection.save()
-        refresh_connection(connection)
+        refresh_connection(connection, sample_network=True)
         return redirect("router", pk=pk)
     return render(request, "panel/form.html", {"title": f"Подключение · {router.name}", "form": form})
 
@@ -581,7 +581,7 @@ def connection_edit(request, pk, connection_pk):
         if router.connections.order_by("pk").values_list("pk", flat=True).first() == connection.pk:
             router.name = connection.name
             router.save(update_fields=["name"])
-        refresh_connection(connection)
+        refresh_connection(connection, sample_network=True)
         return redirect("router", pk=pk)
     connection.origin_host = urlsplit(https_origin(connection)).netloc
     return render(request, "panel/form.html", {
@@ -640,7 +640,7 @@ def connection_check(request, pk, connection_pk):
         if check_https:
             refresh_connection(connection, manual_https=True)
         else:
-            connection = refresh_connection(connection) or connection
+            connection = refresh_connection(connection, sample_network=True) or connection
         connection.refresh_from_db()
     except Connection.DoesNotExist:
         return redirect("clients")

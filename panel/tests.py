@@ -135,7 +135,7 @@ class PanelFlowTests(TestCase):
 
     @patch("panel.urls.refresh_connection")
     def test_add_object_creates_client_and_first_connection(self, refresh_mock):
-        def fill_router_data(connection):
+        def fill_router_data(connection, *, sample_network):
             connection.status = Connection.Status.ONLINE
             connection.firmware = "5.1.10"
             connection.device_model = "Keenetic Hopper (KN-3811)"
@@ -178,7 +178,7 @@ class PanelFlowTests(TestCase):
         self.assertEqual(connection.device_model, "Keenetic Hopper (KN-3811)")
         self.assertEqual(connection.uptime_seconds, 3600)
         self.assertEqual(connection.interfaces_data[0]["name"], "GigabitEthernet0")
-        refresh_mock.assert_called_once_with(connection)
+        refresh_mock.assert_called_once_with(connection, sample_network=True)
         clients_page = self.client.get("/clients/", secure=True)
         self.assertContains(clients_page, "Тестовый клиент")
         self.assertContains(clients_page, "Клиент добавлен, проверка роутера завершена")
@@ -203,7 +203,7 @@ class PanelFlowTests(TestCase):
         panel = PanelLink.objects.get(router=connection.router)
         self.assertEqual((panel.name, panel.domain), ("KeenUI", "router.example.com"))
         self.assertContains(response, "Клиент добавлен, но автоматическая проверка не завершилась")
-        refresh_mock.assert_called_once_with(connection)
+        refresh_mock.assert_called_once_with(connection, sample_network=True)
 
     def test_overview_distributes_router_status_firmware_uptime_and_model(self):
         now = timezone.now()
@@ -993,7 +993,8 @@ class PanelFlowTests(TestCase):
             router=router, name="Primary", method="direct", endpoint="https://router.example.com",
         )
 
-        def mark_online(item):
+        def mark_online(item, *, sample_network):
+            self.assertTrue(sample_network)
             item.status = Connection.Status.ONLINE
             item.firmware = "5.1.10"
             item.device_model = "Keenetic Hopper (KN-3811)"

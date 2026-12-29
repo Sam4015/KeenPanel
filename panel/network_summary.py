@@ -1,4 +1,4 @@
-"""Client card statistics. Only the scheduled collector talks to the router."""
+"""Client card statistics. Rendering never initiates a connection."""
 from collections import Counter
 from datetime import datetime
 from ipaddress import ip_address
@@ -41,25 +41,55 @@ def number(value):
         return int(value)
 
 
-def medium(host, station, mws, signal):
+def reported_band(info):
+    band = str(info.get("band", "")).lower().replace(" ", "").removesuffix("ghz")
+    frequency = number(info.get("frequency")) or 0
+    if band in ("2.4", "2", "2,4") or 2400 <= frequency < 2500:
+        return "2.4"
+    if band == "5" or 4900 <= frequency < 5925:
+        return "5"
+    if band == "6" or 5925 <= frequency <= 7125:
+        return "6"
+
+
+def radio_bands(interfaces):
+    # Resolve the reported AP to its actual radio, independent of numbering.
+    result = {}
+    for item in interfaces:
+        radio = str(item.get("rci_id", ""))
+        if not re.fullmatch(r"WifiMaster[0-9]+", radio):
+            continue
+        band = reported_band(item)
+        channel = number(item.get("channel")) or 0
+        if band in ("2.4", "5", "6"):
+            result[radio] = band
+        elif 1 <= channel <= 14:
+            result[radio] = "2.4"
+        elif 32 <= channel <= 177:
+            result[radio] = "5"
+    return result
+
+
+def medium(host, station, mws, signal, radios):
     for info in (station, mws, host):
-        band = str(info.get("band", "")).lower().replace(" ", "").removesuffix("ghz")
-        frequency = number(info.get("frequency")) or 0
-        if band in ("2.4", "2", "2,4") or 2400 <= frequency < 2500:
-            return "2.4"
-        if band == "5" or 4900 <= frequency < 5925:
-            return "5"
-        if band == "6" or 5925 <= frequency <= 7125:
-            return "6"
-    if station or signal is not None or mws.get("ap") or host.get("ssid"):
+        band = reported_band(info)
+        if band:
+            return band
+    for info in (station, mws, host):
+        ap = str(info.get("ap", "")).split("/", 1)[0]
+        if ap in radios:
+            return radios[ap]
+    if station or signal is not None or mws.get("ap") or host.get("ap") or host.get("ssid"):
         return "wifi"
     via = str(host.get("via", "")).lower()
-    if mws.get("port") is not None or via.startswith(("ethernet", "gigabitethernet", "fastethernet")):
+    if (mws.get("port") is not None or via in ("wired", "lan", "port")
+            or via.startswith(("ethernet", "gigabitethernet", "fastethernet"))):
         return "lan"
     return "other"
 
 
-def normalize(hosts, stations):
+def normalize(hosts, stations, interfaces=()):
+    radios = radio_bands(interfaces)
     wifi = {mac: row for row in stations if (mac := mac_address(row))
             and row.get("authenticated") not in (False, "no", "0")}
     devices = {}
@@ -90,17 +120,17 @@ def normalize(hosts, stations):
         kind = host.get("device-type")
         devices[mac] = {"name": name, "ip": ip, "online": online,
                         "kind": kind[:48] if isinstance(kind, str) else "",
-                        "medium": medium(host, station, mws, signal), "signal": signal,
-                        "counts": traffic.counters(host), "uptime": number(host.get("uptime"))}
+                        "medium": medium(host, station, mws, signal, radios), "signal": signal,
+                        "counts": traffic.byte_pair(host), "uptime": number(host.get("uptime"))}
     return devices if devices or not hosts else None
 
 
-def read_hosts(reply):
+def read_hosts(reply, interfaces=()):
     if reply:
         hosts = rows(reply[0], "show/ip/hotspot/host")
         stations = rows(reply[1], "show/associations/station") if len(reply) > 1 else None
         if hosts is not None:
-            return normalize(hosts, stations or [])
+            return normalize(hosts, stations or [], interfaces)
 
 
 def save_snapshot(c, now, hosts):
@@ -158,7 +188,7 @@ def device_usage(samples, start):
         seconds = min(dt, after.stamp - start)
         for mac in before.hosts.keys() & after.hosts.keys():
             a, b = before.hosts[mac], after.hosts[mac]
-            if not a["counts"] or not b["counts"] or (a["online"] is False and b["online"] is True):
+            if not a["counts"] or not b["counts"] or a["online"] is False or b["online"] is False:
                 continue
             if a["uptime"] and b["uptime"] and b["uptime"] + JITTER < a["uptime"] + dt:
                 continue
@@ -181,6 +211,16 @@ def date(stamp):
     return datetime.fromtimestamp(stamp, tz=timezone.get_current_timezone())
 
 
+def device_icon(host):
+    model = (host["kind"] + " " + host["name"]).casefold()
+    for icon, terms in (("laptop", ("macbook", "laptop", "ноутбук", "computer", "desktop")),
+                        ("phone", ("iphone", "phone", "телефон", "android", "xiaomi", "galaxy")),
+                        ("game", ("playstation", "xbox", "console", "nintendo"))):
+        if any(term in model for term in terms):
+            return icon
+    return "globe"
+
+
 def inventory(samples, start):
     latest = next((s for s in reversed(samples) if s.hosts is not None and s.stamp > start), None)
     if not latest:
@@ -196,24 +236,27 @@ def inventory(samples, start):
 
     def device(mac):
         host = known[mac]
-        return dict(mac=mac, name=host["name"] or host["ip"] or mac, ip=host["ip"], kind=host["kind"],
+        return dict(mac=mac, icon=device_icon(host), name=host["name"] or host["ip"] or mac, ip=host["ip"], kind=host["kind"],
                     online=host["online"], signal=host["signal"] if host["online"] else None,
                     via=dict(MEDIA).get(host["medium"]), seen=date(last_seen[mac]) if mac in last_seen else None,
                     usage=volume(totals[mac]) if mac in totals else None)
 
     devices = sorted((device(m) for m in latest.hosts), key=lambda h: (h["online"] is not True, h["name"].lower()))
     online = Counter(h["medium"] for h in latest.hosts.values() if h["online"] is True)
+    media = [(label, online[k]) for k, label in MEDIA if online[k]]
     ranking = [(mac, n) for mac, n in totals.most_common() if n]
     total = sum(totals.values())
     rest = sum(n for _, n in ranking[3:])
     return dict(devices=devices, stamp=date(latest.stamp), online=sum(online.values()),
                 offline=sum(d["online"] is False for d in devices),
                 unknown=sum(d["online"] is None for d in devices),
-                media=[(label, online[k]) for k, label in MEDIA if online[k]],
-                top=[dict(device(m), percent=max(1, round(100*n/total))) for m, n in ranking[:3]],
+                media=media if online.keys() != {"other"} else [],
+                top=[dict(device(m), percent=max(1, round(100*n/total)),
+                          share=f"{round(100*n/total)} %" if 100*n >= total else "<1 %")
+                     for m, n in ranking[:3]],
                 rest=volume(rest) if rest else None, total=volume(total) if ranking else None,
                 partial=any(coverage[m] < DAY for m in latest.hosts.keys() | totals.keys()),
-                counters=any(h["counts"] for h in latest.hosts.values()))
+                counters=any(h["counts"] and h["online"] is not False for h in latest.hosts.values()))
 
 
 def dashboard(c):
@@ -222,9 +265,10 @@ def dashboard(c):
     items = traffic.interface_map(c)
     key = wan_key(items)
     end = samples[-1].stamp if samples else now
-    result = {"source": c.name}
+    result = {"source": c.name, "wan_selected": bool(key),
+              "missing_hosts": bool(samples and samples[-1].hosts is None)}
     if end <= now - DAY:
-        return result
+        end = now
     bins = wan_history(c, key, end) if key else [None] * 8
     start = end - DAY
     result.update(lan=inventory(samples, start), end=date(end))
@@ -241,7 +285,7 @@ def dashboard(c):
         online = None
         if sample and sample.hosts is not None:
             online = sum(h["online"] is True for h in sample.hosts.values())
-        points.append(dict(time=date(t), checked=date(sample.stamp) if sample else None,
+        points.append(dict(start=date(t-STEP), time=date(t), checked=date(sample.stamp) if sample else None,
                            usage=volume(row[0]+row[1]) if row else None,
                            amount=row[0]+row[1] if row else None, online=online,
                            partial=row and row[2] < STEP))

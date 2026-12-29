@@ -56,6 +56,22 @@ class TrafficTests(TestCase):
             call_command("collect_traffic", once=True)
             job.assert_called_once()
 
+    def test_manual_check_samples_over_the_same_session_without_firewall_or_watch(self):
+        WireGuardLease.objects.create(router=self.router, ip="10.77.0.2")
+        self.c.wg_peer = WireGuardPeer.objects.create(router=self.router, public=KEY, registered=True,
+                                                    handshake=timezone.now(), checked_at=timezone.now())
+        self.c.save()
+        with (tls_router(require_sni=True) as server, patch("panel.wg_views.enqueue_checks"),
+              patch("panel.wg_firewall.sync_firewalls") as firewall):
+            result = self.client.post(self.path.replace("interfaces/traffic/", "check/"), secure=True)
+            self.assertEqual(result.status_code, 302)
+            self.assertEqual(sum(p == "/auth" for p, _ in server.requests), 2)
+            self.assertEqual(sum(p == "/rci/" for p, _ in server.requests), 1)
+            self.assertEqual(self.c.traffic_frames.get().counters, {HOME: [234, 123]})
+            self.assertEqual(self.c.network_snapshots.count(), 1)
+            self.assertFalse(TrafficWatch.objects.exists())
+            firewall.assert_not_called()
+
     def test_first_handshake_then_three_hours_one_login_including_acl_and_traffic(self):
         WireGuardLease.objects.create(router=self.router, ip="10.77.0.2")
         now = timezone.now()
