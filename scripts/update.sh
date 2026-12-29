@@ -87,10 +87,16 @@ restore_backup() {
 
     tar -xzf "$BACKUP_DIR/app-source.tar.gz" -C "$APP_DIR"
 
-    rm -f "${DATABASE_FILE}"*
-    mkdir -p "$(dirname "$DATABASE_FILE")"
-    cp -a "$BACKUP_DIR/$(basename "$DATABASE_FILE")"* "$(dirname "$DATABASE_FILE")/"
-    chown "$SERVICE_USER:$SERVICE_GROUP" "${DATABASE_FILE}"*
+    local suffix saved
+    for suffix in "" -wal -shm -journal; do
+        saved="$BACKUP_DIR/$(basename "$DATABASE_FILE")$suffix"
+        if [[ -f "$saved" ]]; then
+            cp -a --remove-destination "$saved" "$DATABASE_FILE$suffix"
+            chown "$SERVICE_USER:$SERVICE_GROUP" "$DATABASE_FILE$suffix"
+        else
+            rm -f -- "$DATABASE_FILE$suffix"
+        fi
+    done
     chown root:root "$APP_DIR"
 
     set -a
@@ -214,7 +220,10 @@ UNITS_STOPPED=1
 tar -C "$APP_DIR" \
     --exclude='./.venv' --exclude='./staticfiles' --exclude='./*.sqlite3*' \
     -czf "$BACKUP_DIR/app-source.tar.gz" .
-cp -a "${DATABASE_FILE}"* "$BACKUP_DIR/"
+cp -a "$DATABASE_FILE" "$BACKUP_DIR/"
+for suffix in -wal -shm -journal; do
+    if [[ -f "$DATABASE_FILE$suffix" ]]; then cp -a "$DATABASE_FILE$suffix" "$BACKUP_DIR/"; fi
+done
 cp -a "$ENV_FILE" "$BACKUP_DIR/"
 BACKUP_READY=1
 UPDATE_STARTED=1
@@ -223,7 +232,8 @@ tar -C "$TMP_DIR/source" --exclude='.git' --exclude='.venv' \
     --exclude='staticfiles' --exclude='*.sqlite3*' -cf - . | tar -C "$APP_DIR" -xf -
 chown -R root:root "$APP_DIR"
 
-"$VENV_DIR/bin/pip" install --upgrade -r "$APP_DIR/requirements.txt"
+# Dependencies must be readable by the unprivileged service, backups stay private.
+(umask 022; "$VENV_DIR/bin/pip" install --upgrade -r "$APP_DIR/requirements.txt")
 
 set -a
 # shellcheck disable=SC1090
@@ -250,5 +260,5 @@ else
     echo "Для сбора трафика переведите панель на отдельного непривилегированного пользователя."
 fi
 
-echo "KeenWEBPANEL обновлена."
+echo "KeenPanel обновлена."
 echo "Резервная копия: $BACKUP_DIR"

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
+umask 022
 
 APP_DIR="/opt/keenetic-webpanel"
 DATA_DIR="/var/lib/keenetic-webpanel"
@@ -41,7 +42,13 @@ if [[ ! -f "$SOURCE_DIR/manage.py" || ! -f "$SOURCE_DIR/requirements.txt" || ! -
     echo "Исходники проекта не найдены. Запустите скрипт из корня KeenWEBPANEL." >&2
     exit 1
 fi
-if [[ -e "$APP_DIR" || -e "$ENV_FILE" || -e "$DATA_DIR/data.sqlite3" ]] || systemctl cat keenetic-panel.service >/dev/null 2>&1; then
+for path in "$APP_DIR" "$ENV_FILE" "$DATA_DIR" "$NGINX_SITE" /etc/nginx/sites-enabled/keenetic-webpanel /etc/keen-wg/panel.env; do
+    if [[ -e "$path" || -L "$path" ]]; then
+        echo "Путь $path уже занят. Проверьте прежнюю установку KeenPanel." >&2
+        exit 1
+    fi
+done
+if systemctl cat keenetic-panel.service >/dev/null 2>&1; then
     echo "Обнаружена существующая установка панели, установщик остановлен, чтобы сохранить имеющиеся данные." >&2
     exit 1
 fi
@@ -60,7 +67,7 @@ fi
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y python3 python3-venv python3-pip build-essential libffi-dev libssl-dev openssl nginx certbot
+apt-get install -y ca-certificates curl iproute2 python3 python3-venv python3-pip build-essential libffi-dev libssl-dev openssl nginx certbot
 
 if ! python3 - "$DOMAIN" <<'PY'
 import re, sys
@@ -76,7 +83,7 @@ fi
 
 id -u "$SERVICE_USER" >/dev/null 2>&1 || useradd --system --home-dir "$APP_DIR" --shell /usr/sbin/nologin "$SERVICE_USER"
 install -d -o root -g root -m 0755 "$APP_DIR"
-tar -C "$SOURCE_DIR" --exclude=.git --exclude=.venv --exclude=work --exclude='*.sqlite3*' -cf - . | tar -C "$APP_DIR" -xf -
+tar -C "$SOURCE_DIR" --exclude=.git --exclude=.venv --exclude='.env*' --exclude=__pycache__ --exclude=staticfiles --exclude=work --exclude='*.sqlite3*' -cf - . | tar -C "$APP_DIR" -xf -
 chown -R root:root "$APP_DIR"
 find "$APP_DIR" -type d -exec chmod 0755 {} +
 find "$APP_DIR" -type f -exec chmod 0644 {} +
@@ -89,24 +96,16 @@ python3 -m venv "$APP_DIR/.venv"
 "$APP_DIR/.venv/bin/pip" install -r "$APP_DIR/requirements.txt"
 
 SECRET_KEY="$(openssl rand -hex 48)"
+install -o root -g "$SERVICE_USER" -m 0640 /dev/null "$ENV_FILE"
 printf 'KEENETIC_SECRET_KEY=%s\nKEENETIC_HOSTS=%s\nKEENETIC_DATABASE=%s\n' \
     "$SECRET_KEY" "$DOMAIN" "$DATA_DIR/data.sqlite3" > "$ENV_FILE"
-chown root:"$SERVICE_USER" "$ENV_FILE"
-chmod 0640 "$ENV_FILE"
 
 cat > "$NGINX_SITE" <<EOF
 server {
     listen 80;
     server_name $DOMAIN;
     location ^~ /.well-known/acme-challenge/ { root /var/www/letsencrypt; }
-    location /static/ { alias $APP_DIR/staticfiles/; expires 7d; add_header Cache-Control "public"; }
-    location / {
-        proxy_pass http://127.0.0.1:8000;
-        proxy_set_header Host \$host;
-        proxy_set_header X-Forwarded-Proto \$scheme;
-        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
-        proxy_set_header X-Real-IP \$remote_addr;
-    }
+    location / { return 404; }
 }
 EOF
 ln -sfn "$NGINX_SITE" /etc/nginx/sites-enabled/keenetic-webpanel
@@ -160,11 +159,11 @@ done
 cp "$APP_DIR/deploy/keenetic-check-status.timer" /etc/systemd/system/
 cp "$APP_DIR/deploy/keenetic-check-panels.timer" /etc/systemd/system/
 install -d -o root -g root -m 0755 /etc/letsencrypt/renewal-hooks/deploy
-cat > /etc/letsencrypt/renewal-hooks/deploy/reload-nginx <<'EOF'
+cat > /etc/letsencrypt/renewal-hooks/deploy/keenpanel-reload-nginx <<'EOF'
 #!/bin/sh
 systemctl reload nginx
 EOF
-chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/reload-nginx
+chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/keenpanel-reload-nginx
 systemctl daemon-reload
 run_as_app() {
     runuser -u "$SERVICE_USER" -- env \
@@ -187,9 +186,12 @@ from django.contrib.auth import get_user_model
 password = secrets.token_urlsafe(20)
 get_user_model().objects.create_superuser("admin", password=password, must_change_password=True)
 print("Первый вход — admin. Временный пароль:", password)'
-systemctl restart keenetic-panel.service
+systemctl is-active --quiet keenetic-panel.service
+curl -q --fail --silent --show-error --retry 5 --retry-connrefused --retry-delay 1 --max-time 8 \
+    --noproxy '*' --resolve "$DOMAIN:443:127.0.0.1" "https://$DOMAIN/login/" | grep -F 'KeenPanel</title>' >/dev/null
 echo
-echo "Готово: https://$DOMAIN"
+echo "KeenPanel установлен. Откройте https://$DOMAIN"
 echo "При первом входе задайте новый пароль. Не публикуйте вывод установщика."
-echo "Добавьте клиентов и адреса роутеров в панели. Перед этим проверьте, что DNS A-запись домена указывает на этот VPS."
+echo "Нажмите «Добавить объект» для подключения по HTTPS. Для AmneziaWG нужен отдельный хаб."
+echo "Инструкция — https://github.com/Sam4015/KeenWEBPANEL#подключение-роутера"
 

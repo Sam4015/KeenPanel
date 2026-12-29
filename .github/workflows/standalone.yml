@@ -1,0 +1,61 @@
+name: Standalone installation
+on:
+  push:
+    branches: [develop]
+    paths:
+      - 'scripts/install*.sh'
+      - 'scripts/update.sh'
+      - 'scripts/uninstall.sh'
+      - '.github/workflows/standalone.yml'
+permissions:
+  contents: read
+jobs:
+  lifecycle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install with a disposable local certificate, update and remove
+        run: |
+          set -Eeuo pipefail
+          app=/opt/keenetic-webpanel
+          test ! -e "$app"
+          lab=$(mktemp -d)
+          base=/etc/letsencrypt/live/panel.example.invalid
+          # Never request a public certificate or use a real domain in this test.
+          cat >"$lab/certbot" <<'STUB'
+          #!/bin/bash
+          set -eu
+          base=/etc/letsencrypt/live/panel.example.invalid
+          mkdir -p "$base"
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
+            -subj /CN=panel.example.invalid -addext subjectAltName=DNS:panel.example.invalid \
+            -keyout "$base/privkey.pem" -out "$base/fullchain.pem"
+          STUB
+          chmod 700 "$lab/certbot"
+          sudo env PATH="$lab:/usr/sbin:/usr/bin:/sbin:/bin" CURL_CA_BUNDLE="$base/fullchain.pem" \
+            bash scripts/install.sh --domain panel.example.invalid --email test@example.invalid \
+            | sed '/Временный пароль/d'
+          sudo bash "$app/scripts/update.sh" --source-ref "$GITHUB_SHA"
+          sudo curl -q --cacert "$base/fullchain.pem" --resolve panel.example.invalid:443:127.0.0.1 \
+            --retry 5 --retry-delay 1 -fsS https://panel.example.invalid/login/ | grep -F 'KeenPanel</title>'
+          sudo systemctl is-active keenetic-traffic.service
+          sudo bash "$app/scripts/uninstall.sh" --check
+          if echo wrong.invalid | sudo bash "$app/scripts/uninstall.sh"; then exit 1; fi
+          sudo systemctl is-active keenetic-panel.service
+          echo panel.example.invalid | sudo bash "$app/scripts/uninstall.sh"
+          test ! -e "$app"
+          test ! -e /etc/nginx/sites-enabled/keenetic-webpanel
+          sudo nginx -t
+          sudo python3 - <<'PY'
+          from pathlib import Path
+          import sqlite3
+          backup, = Path('/var/backups/keenetic-webpanel').glob('removed-*')
+          assert not backup.stat().st_mode & 0o077
+          assert (backup/'keenetic-webpanel.env').is_file()
+          db = sqlite3.connect(backup/'data/data.sqlite3')
+          assert db.execute('pragma quick_check').fetchall() == [('ok',)]
+          assert db.execute("select must_change_password from panel_user where username='admin'").fetchone() == (1,)
+          PY
