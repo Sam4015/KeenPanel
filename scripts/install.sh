@@ -13,10 +13,10 @@ SOURCE_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 
 usage() {
     cat <<'EOF'
-Usage: sudo bash scripts/install.sh [--domain your.domain] [--email admin@example.com]
-
-If --domain is omitted, the installer asks for a domain interactively.
-The domain must already point to this VPS, with inbound ports 80 and 443 open.
+sudo bash scripts/install.sh [--domain panel.example.com] [--email admin@example.com]
+Устанавливает KeenPanel, сервер AmneziaWG 2.0 и HTTPS-прокси приложений.
+Если домен не указан, установщик спросит его. Почта для Certbot необязательна.
+Откройте TCP 80 и 443, UDP 51871–51902. Для приложений настройте DNS *.домен.
 EOF
 }
 
@@ -42,7 +42,7 @@ if [[ ! -f "$SOURCE_DIR/manage.py" || ! -f "$SOURCE_DIR/requirements.txt" || ! -
     echo "Исходники проекта не найдены. Запустите скрипт из корня KeenWEBPANEL." >&2
     exit 1
 fi
-for path in "$APP_DIR" "$ENV_FILE" "$DATA_DIR" "$NGINX_SITE" /etc/nginx/sites-enabled/keenetic-webpanel /etc/keen-wg/panel.env; do
+for path in "$APP_DIR" "$ENV_FILE" "$DATA_DIR" "$NGINX_SITE" /etc/nginx/sites-enabled/keenetic-webpanel /etc/keen-wg /usr/local/lib/keen-wg /etc/nginx/conf.d/keen-wg-apps.conf; do
     if [[ -e "$path" || -L "$path" ]]; then
         echo "Путь $path уже занят. Проверьте прежнюю установку KeenPanel." >&2
         exit 1
@@ -57,10 +57,11 @@ if ! command -v systemctl >/dev/null || [[ "$(ps -p 1 -o comm= | tr -d ' ')" != 
     exit 1
 fi
 
-if [[ -z "$LE_EMAIL" ]]; then
-    read -r -p "Email для уведомлений Let's Encrypt: " LE_EMAIL
+contact=(--register-unsafely-without-email)
+if [[ -n "$LE_EMAIL" ]]; then
+    contact=(--email "$LE_EMAIL")
 fi
-if [[ ! "$LE_EMAIL" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]]; then
+if [[ -n "$LE_EMAIL" && ! "$LE_EMAIL" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]]; then
     echo "Введите корректный email для выпуска HTTPS-сертификата." >&2
     exit 2
 fi
@@ -73,13 +74,15 @@ if ! python3 - "$DOMAIN" <<'PY'
 import re, sys
 name = sys.argv[1]
 label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
-valid = len(name) <= 253 and re.fullmatch(rf"{label}(?:\.{label})+", name)
+valid = len(name) <= 220 and re.fullmatch(rf"{label}(?:\.{label})*\.[a-z][a-z0-9-]{{0,61}}[a-z0-9]", name)
 raise SystemExit(0 if valid else 1)
 PY
 then
     echo "Укажите домен без https://, пути и порта, например panel.example.com." >&2
     exit 2
 fi
+
+bash "$SOURCE_DIR/scripts/install-amneziawg.sh"
 
 id -u "$SERVICE_USER" >/dev/null 2>&1 || useradd --system --home-dir "$APP_DIR" --shell /usr/sbin/nologin "$SERVICE_USER"
 install -d -o root -g root -m 0755 "$APP_DIR"
@@ -113,7 +116,7 @@ nginx -t
 systemctl enable --now nginx
 systemctl reload nginx
 certbot certonly --webroot -w /var/www/letsencrypt -d "$DOMAIN" \
-    --email "$LE_EMAIL" --agree-tos --non-interactive --keep-until-expiring
+    "${contact[@]}" --agree-tos --non-interactive --keep-until-expiring
 
 sed "s/PANEL_DOMAIN/$DOMAIN/g" "$APP_DIR/deploy/keenetic-panel.nginx" > "$NGINX_SITE"
 nginx -t
@@ -190,8 +193,7 @@ systemctl is-active --quiet keenetic-panel.service
 curl -q --fail --silent --show-error --retry 5 --retry-connrefused --retry-delay 1 --max-time 8 \
     --noproxy '*' --resolve "$DOMAIN:443:127.0.0.1" "https://$DOMAIN/login/" | grep -F 'KeenPanel</title>' >/dev/null
 echo
-echo "KeenPanel установлен. Откройте https://$DOMAIN"
-echo "При первом входе задайте новый пароль. Не публикуйте вывод установщика."
-echo "Нажмите «Добавить объект» для подключения по HTTPS. Для AmneziaWG нужен отдельный хаб."
-echo "Инструкция — https://github.com/Sam4015/KeenWEBPANEL#подключение-роутера"
-
+echo "Панель доступна на https://$DOMAIN. При первом входе смените пароль."
+echo "Не публикуйте вывод установщика."
+install -m 0600 /dev/null "$APP_DIR/.finish-install"
+bash "$APP_DIR/scripts/finish-install.sh"

@@ -1,28 +1,34 @@
-name: Standalone installation
+name: Installer checks
 on:
   push:
     branches: [develop]
     paths:
       - 'scripts/install*.sh'
+      - 'scripts/finish-install.sh'
+      - 'scripts/activate-hub.py'
+      - 'scripts/duckdns_apps.py'
       - 'scripts/update.sh'
       - 'scripts/uninstall.sh'
       - '.github/workflows/standalone.yml'
 permissions:
   contents: read
 jobs:
-  lifecycle:
+  legacy-update:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Install with a disposable local certificate, update and remove
         run: |
           set -Eeuo pipefail
           app=/opt/keenetic-webpanel
           test ! -e "$app"
           lab=$(mktemp -d)
+          previous=$(mktemp -d)
+          git archive bfd1b7fdccbee99e692e62b5740a0a515fcc7723 | tar -xf - -C "$previous"
           base=/etc/letsencrypt/live/panel.example.invalid
           # Never request a public certificate or use a real domain in this test.
           cat >"$lab/certbot" <<'STUB'
@@ -36,7 +42,7 @@ jobs:
           STUB
           chmod 700 "$lab/certbot"
           sudo env PATH="$lab:/usr/sbin:/usr/bin:/sbin:/bin" REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt CURL_CA_BUNDLE="$base/fullchain.pem" \
-            bash scripts/install.sh --domain panel.example.invalid --email test@example.invalid \
+            bash "$previous/scripts/install.sh" --domain panel.example.invalid --email test@example.invalid \
             | sed '/Временный пароль/d'
           sudo bash "$app/scripts/update.sh" --source-ref "$GITHUB_SHA"
           sudo curl -q --cacert "$base/fullchain.pem" --resolve panel.example.invalid:443:127.0.0.1 \
@@ -59,3 +65,55 @@ jobs:
           assert db.execute('pragma quick_check').fetchall() == [('ok',)]
           assert db.execute("select must_change_password from panel_user where username='admin'").fetchone() == (1,)
           PY
+  full-install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install AmneziaWG and KeenPanel with local DNS and certificates
+        run: |
+          set -Eeuo pipefail
+          lab=$(mktemp -d)
+          app=/opt/keenetic-webpanel
+          test ! -e "$app"
+          cat >"$lab/getent" <<'STUB'
+          #!/bin/bash
+          if [[ "$1" == ahostsv4 && "$2" == *panel.example.invalid ]]; then
+              echo '127.0.0.1 STREAM'
+          else
+              exec /usr/bin/getent "$@"
+          fi
+          STUB
+          cat >"$lab/certbot" <<'STUB'
+          #!/bin/bash
+          set -eu
+          [[ " $* " == *' --register-unsafely-without-email '* && " $* " != *' --email '* ]]
+          name=panel.example.invalid
+          if [[ " $* " == *' --manual '* ]]; then
+              [[ " $* " == *' -d *.panel.example.invalid '* ]]
+              name=keen-wg-apps
+          fi
+          base=/etc/letsencrypt/live/$name
+          mkdir -p "$base"
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3 \
+            -subj /CN="$name" -addext "subjectAltName=DNS:${name/keen-wg-apps/*.panel.example.invalid}" \
+            -keyout "$base/privkey.pem" -out "$base/fullchain.pem"
+          cat "$base/fullchain.pem" >> "$CURL_CA_BUNDLE"
+          STUB
+          chmod 700 "$lab"/{certbot,getent}
+          cp /etc/ssl/certs/ca-certificates.crt "$lab/ca.crt"
+          sudo env PATH="$lab:/usr/sbin:/usr/bin:/sbin:/bin" CURL_CA_BUNDLE="$lab/ca.crt" \
+            bash scripts/install.sh --domain panel.example.invalid </dev/null | sed '/Временный пароль/d'
+          sudo test ! -e "$app/.finish-install"
+          sudo systemctl is-active keen-wg-proxy.service
+          sudo dkms status amneziawg | grep installed
+          sudo grep -Fxq 'WG_LAN_SLOTS=32' /etc/keen-wg/panel.env
+          test "$(sudo awg show wg-panel listen-port)" = 51871
+          test "$(sudo awg show kwg-lan-31 listen-port)" = 51902
+          key=$(sudo awg show wg-panel public-key)
+          sudo bash "$app/scripts/update.sh" --source-ref "$GITHUB_SHA"
+          if sudo bash "$app/scripts/uninstall.sh" --check; then exit 1; fi
+          if sudo bash scripts/install.sh --domain panel.example.invalid; then exit 1; fi
+          test "$key" = "$(sudo awg show wg-panel public-key)"
