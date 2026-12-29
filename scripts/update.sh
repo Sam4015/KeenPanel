@@ -189,26 +189,6 @@ for path in "$TMP_DIR/source/manage.py" "$TMP_DIR/source/requirements.txt" "$TMP
     }
 done
 
-# Single-use card health check on the running release. Never install or restart.
-if [[ "$SOURCE_REF" != main ]]; then
-    [[ "$SERVICE_USER" == keenetic-webpanel && -f /etc/keen-wg/panel.env && "$APP_DIR" == "$SERVICE_WORKDIR" ]]
-    [[ "$DATABASE_FILE" == /var/lib/keenetic-webpanel/data.sqlite3 ]]
-    systemctl is-active --quiet keen-wg.service
-    systemctl is-active --quiet keenetic-panel.service
-    systemctl show keen-wg-check.timer -p ActiveState -p LastTriggerUSec
-    systemctl show keen-wg-check.service -p Result -p ExecMainExitTimestamp
-    echo "8be581b27cce92128303d7404dbfec525a577510fcdc57c1ba8c9fe824ea2915  $APP_DIR/panel/traffic.py" | sha256sum --check --status
-    echo "ba986c4542dc045565679e1a88107cc273fb426f05cdfa624b3d0d5fcbedd459  $APP_DIR/panel/network_summary.py" | sha256sum --check --status
-    echo "2868fedf70c2b5ab6eb6b9f3eda64447d539ad95293424f730943443447faf86  $APP_DIR/panel/templates/panel/local_network.html" | sha256sum --check --status
-    echo "77e4ac6081109edb94905db78b1cf7ba0a881e909a443d4c0f1b4aee956782cd  $APP_DIR/panel/templates/panel/router.html" | sha256sum --check --status
-    systemd-run --quiet --pipe --wait --collect --uid="$SERVICE_USER" --working-directory="$APP_DIR" \
-        -p "EnvironmentFile=$ENV_FILE" -p EnvironmentFile=/etc/keen-wg/panel.env \
-        -p NoNewPrivileges=yes -p UMask=0077 -p RuntimeMaxSec=300 \
-        "$VENV_DIR/bin/python" -B "$APP_DIR/manage.py" shell --no-imports \
-        < "$TMP_DIR/source/scripts/once-card-stats.py"
-    exit 0
-fi
-
 # A hub has its own timers, ACLs and privileged helper. Never apply the
 # recursive ownership changes or ordinary SQLite rollback to that layout.
 if [[ -e /etc/keen-wg/panel.env || "$ENVIRONMENT_FILES" == *"/etc/keen-wg/"* ]] || systemctl is-active --quiet keen-wg.service; then
