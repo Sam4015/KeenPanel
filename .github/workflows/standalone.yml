@@ -35,7 +35,7 @@ jobs:
             -keyout "$base/privkey.pem" -out "$base/fullchain.pem"
           STUB
           chmod 700 "$lab/certbot"
-          sudo env PATH="$lab:/usr/sbin:/usr/bin:/sbin:/bin" CURL_CA_BUNDLE="$base/fullchain.pem" \
+          sudo env PATH="$lab:/usr/sbin:/usr/bin:/sbin:/bin" REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt CURL_CA_BUNDLE="$base/fullchain.pem" \
             bash scripts/install.sh --domain panel.example.invalid --email test@example.invalid \
             | sed '/Временный пароль/d'
           sudo bash "$app/scripts/update.sh" --source-ref "$GITHUB_SHA"
