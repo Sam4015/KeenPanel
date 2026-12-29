@@ -7,6 +7,7 @@ WG_LAN_SLOTS = int(os.environ.get("WG_LAN_SLOTS", "0"))
 WG_LAN_IP = os.environ.get("WG_LAN_IP", "192.168.1.1")
 WG_ENDPOINT = os.environ.get("WG_ENDPOINT", "")
 WG_PROXY_DOMAIN = os.environ.get("WG_PROXY_DOMAIN", "")
+WG_HTTP_ORIGINS = os.environ.get("WG_HTTP_ORIGINS") == "1"
 WG_PANEL_HOST = os.environ.get("WG_PANEL_HOST", "")
 
 BASE_DIR = Path(__file__).resolve().parent

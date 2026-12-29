@@ -1,0 +1,10 @@
+[Unit]
+Description=Prepare HTTPS addresses for KeenPanel applications
+After=network-online.target nginx.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/keen-wg/panel.env
+ExecStart=/usr/bin/python3 -I /usr/local/lib/keen-wg/app_certificates.py refill ${WG_PROXY_DOMAIN}
+TimeoutStartSec=15min
+UMask=0077

@@ -42,7 +42,8 @@ if [[ ! -f "$SOURCE_DIR/manage.py" || ! -f "$SOURCE_DIR/requirements.txt" || ! -
     echo "Исходники проекта не найдены. Запустите скрипт из корня KeenWEBPANEL." >&2
     exit 1
 fi
-for path in "$APP_DIR" "$ENV_FILE" "$DATA_DIR" "$NGINX_SITE" /etc/nginx/sites-enabled/keenetic-webpanel /etc/keen-wg /usr/local/lib/keen-wg /etc/nginx/conf.d/keen-wg-apps.conf; do
+for path in "$APP_DIR" "$ENV_FILE" "$DATA_DIR" "$NGINX_SITE" /etc/nginx/sites-enabled/keenetic-webpanel /etc/keen-wg /usr/local/lib/keen-wg /etc/nginx/conf.d/keen-wg-apps.conf \
+            /etc/nginx/conf.d/keen-wg-acme.conf /etc/systemd/system/keen-wg-origins.{service,timer}; do
     if [[ -e "$path" || -L "$path" ]]; then
         echo "Путь $path уже занят. Проверьте прежнюю установку KeenPanel." >&2
         exit 1
@@ -70,15 +71,23 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y ca-certificates curl iproute2 python3 python3-venv python3-pip build-essential libffi-dev libssl-dev openssl nginx certbot
 
-if ! python3 - "$DOMAIN" <<'PY'
+if ! DOMAIN=$(python3 - "$DOMAIN" <<'PYTHON'
 import re, sys
-name = sys.argv[1]
+try:
+    name = sys.argv[1].removesuffix(".").encode("idna").decode("ascii").lower()
+except UnicodeError:
+    raise SystemExit(1)
 label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
-valid = len(name) <= 220 and re.fullmatch(rf"{label}(?:\.{label})*\.[a-z][a-z0-9-]{{0,61}}[a-z0-9]", name)
-raise SystemExit(0 if valid else 1)
-PY
-then
+if len(name) > 220 or not re.fullmatch(rf"{label}(?:\.{label})*\.[a-z][a-z0-9-]{{0,61}}[a-z0-9]", name):
+    raise SystemExit(1)
+print(name)
+PYTHON
+); then
     echo "Укажите домен без https://, пути и порта, например panel.example.com." >&2
+    exit 2
+fi
+if ! getent ahostsv4 "$DOMAIN" >/dev/null; then
+    echo "Для $DOMAIN не найден IPv4. Направьте A-запись на адрес VPS и повторите установку." >&2
     exit 2
 fi
 
@@ -103,6 +112,16 @@ install -o root -g "$SERVICE_USER" -m 0640 /dev/null "$ENV_FILE"
 printf 'KEENETIC_SECRET_KEY=%s\nKEENETIC_HOSTS=%s\nKEENETIC_DATABASE=%s\n' \
     "$SECRET_KEY" "$DOMAIN" "$DATA_DIR/data.sqlite3" > "$ENV_FILE"
 
+# Keep the webroot available for all subsequent HTTP-01 renewals.
+cat > /etc/nginx/conf.d/keen-wg-acme.conf <<EOF
+server_names_hash_bucket_size 512;
+server {
+    listen 80;
+    server_name *.$DOMAIN;
+    location ^~ /.well-known/acme-challenge/ { root /var/www/letsencrypt; }
+    location / { return 404; }
+}
+EOF
 cat > "$NGINX_SITE" <<EOF
 server {
     listen 80;

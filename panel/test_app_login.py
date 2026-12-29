@@ -1,5 +1,7 @@
 """Login tests use disposable local HTTP/WS servers, never real router passwords."""
 import base64
+import hashlib
+import uuid
 import re
 import socket
 from unittest.mock import patch
@@ -10,7 +12,7 @@ from asgiref.sync import async_to_sync
 from django.test import TransactionTestCase, override_settings
 from django.utils import timezone
 
-from .models import LocalApp, ProxyGrant, Router, User, WireGuardLease, WireGuardPeer
+from .models import LocalApp, ProxyGrant, ProxyOrigin, Router, User, WireGuardLease, WireGuardPeer
 from .test_wireguard import CONFIG, KEY
 from .wg_auth import LoginError, credentials
 from .wg_proxy import AUTH, ENTRY, application, probe
@@ -531,6 +533,12 @@ class AppLoginTests(TransactionTestCase):
                 app = self.create(port=port, login_mode=mode)
                 async_to_sync(self.exercise)(app, *self.ticket(app))
 
+    @override_settings(WG_HTTP_ORIGINS=True)
+    def test_server_login_with_certified_origins(self):
+        for _ in range(4):
+            ProxyOrigin.objects.create(host_id=uuid.uuid4())
+        self.test_server_login()
+
     def test_reject_bad_login_response_and_external_redirect(self):
         app = self.create(login_mode="awg")
         for failure in ("redirect", "denied", "empty", "wrong-cookie", "bad-json"):
@@ -626,7 +634,8 @@ class AppLoginTests(TransactionTestCase):
                     self.assertTrue(entry.cookies["csrf"]["secure"])
                 self.assertEqual([r[0] for r in requests], [] if mode == "basic" else [login_path])
                 if requests:
-                    grant = await ProxyGrant.objects.aget(host_id=host.split(".")[0])
+                    digest = hashlib.sha256(entry.cookies[AUTH].value.encode()).hexdigest()
+                    grant = await ProxyGrant.objects.aget(digest=digest)
                     self.assertTrue(grant.encrypted_session)
                     self.assertNotIn("hr-session", grant.encrypted_session)
                     self.assertNotIn("awg-secret", grant.encrypted_session)

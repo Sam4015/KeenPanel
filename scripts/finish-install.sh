@@ -23,46 +23,50 @@ grep -Fxq "WG_ENDPOINT=$domain" "$conf"
 systemctl is-active --quiet keen-wg.service
 echo "Сервер AmneziaWG 2.0 запущен. Для первого клиента нужен порт 51871/UDP."
 
+pool=/etc/keen-wg/https
+lib=/usr/local/lib/keen-wg
+certs=(/usr/bin/python3 -I "$lib/app_certificates.py")
 if ! grep -q '^WG_PROXY_DOMAIN=' "$conf"; then
-    # Compare IPv4 records before issuing a certificate. No DNS-provider-specific
-    # credentials are needed when the owner already maintains a wildcard.
     addresses() { getent ahostsv4 "$1" | awk '{print $1}' | sort -u; }
-    base=$(addresses "$domain" || true)
-    probe="kp-$(openssl rand -hex 12).$domain"
-    wildcard=$(addresses "$probe" || true)
-    if [[ -z "$base" || "$base" != "$wildcard" ]]; then
-        echo "Панель и туннель работают. Для приложений направьте *.$domain на тот же IPv4, что и $domain."
-        echo "После обновления DNS выполните sudo bash $app/scripts/finish-install.sh"
-        exit 1
+    dns_ready() {
+        base=$(addresses "$domain" || true)
+        probe="$(openssl rand -hex 16).$domain"
+        wildcard=$(addresses "$probe" || true)
+        [[ -n "$base" && "$base" == "$wildcard" ]]
+    }
+    if ! dns_ready; then
+        echo "Панель и туннель работают. Для приложений добавьте у DNS-провайдера запись типа A."
+        echo "Имя  *.$domain"
+        echo "IPv4  ${base:-тот же, что у $domain}"
+        echo "Если провайдер дописывает имя зоны, укажите только часть до неё."
+        echo "Чтобы продолжить позже, выполните sudo bash $app/scripts/finish-install.sh"
+        [[ -t 0 ]] || exit 1
+        echo "Ждём обновления DNS до 5 минут. Установка продолжится автоматически."
+        deadline=$((SECONDS + 300))
+        until dns_ready; do
+            if (( SECONDS >= deadline )); then
+                echo "DNS ещё не обновился. Позже выполните sudo bash $app/scripts/finish-install.sh"
+                exit 1
+            fi
+            sleep 15
+        done
     fi
 
-    cert=keen-wg-apps
-    covers_apps() {
-        local dir=/etc/letsencrypt/live/$1
-        [[ -s "$dir/privkey.pem" && -s "$dir/fullchain.pem" ]] &&
-            openssl x509 -in "$dir/fullchain.pem" -noout -checkhost "$probe" | grep -q 'does match certificate'
-    }
-    if covers_apps "$domain"; then
-        cert=$domain
-    elif ! covers_apps "$cert"; then
-        if [[ "$domain" =~ ^[a-z0-9-]+\.duckdns\.org$ ]]; then
-            /usr/bin/python3 -I "$app/scripts/duckdns_apps.py" install
-            /usr/bin/python3 -I /usr/local/lib/keen-wg/duckdns_apps.py activate --slots "$slots"
-        else
-            if [[ -e "/etc/letsencrypt/live/$cert" || -f "/etc/letsencrypt/renewal/$cert.conf" ]]; then
-                fail "Имя сертификата $cert занято. Проверьте сертификат для *.$domain и повторите установку."
-            fi
-            echo "Certbot покажет имя и значение TXT-записи. Создайте её у своего DNS-провайдера."
-            echo "Подтвердите проверку, когда TXT появится в DNS. Этот сертификат продлевается вручную."
-            certbot certonly --manual --preferred-challenges dns --agree-tos --register-unsafely-without-email \
-                --cert-name "$cert" -d "*.$domain"
-        fi
-    fi
-    if ! grep -q '^WG_PROXY_DOMAIN=' "$conf"; then
-        proxy=("${activate[@]}" --apps-domain "$domain" --cert-name "$cert" --lan-slots "$slots")
-        "${proxy[@]}" --check
-        "${proxy[@]}"
-    fi
+    echo "Поддомены доступны. Готовим HTTPS-адреса для приложений."
+    install -d -m 0700 "$pool"
+    install -m 0700 "$app/scripts/app_certificates.py" "$lib/app_certificates.py"
+    install -m 0600 "$app/deploy/wireguard/gateway.nginx" "$lib/gateway.nginx"
+    "${certs[@]}" prepare "$domain"
+    proxy=("${activate[@]}" --apps-domain "$domain" --cert-name keenpanel-apps-1 --http-origins --lan-slots "$slots")
+    "${proxy[@]}" --check
+    "${proxy[@]}"
+fi
+if grep -Fxq 'WG_HTTP_ORIGINS=1' "$conf"; then
+    "${certs[@]}" publish "$domain"
+    install -m 0644 "$app"/deploy/wireguard/keen-wg-origins.{service,timer} /etc/systemd/system/
+    systemctl daemon-reload
+    systemctl enable --now keen-wg-origins.timer
+    systemctl is-active --quiet keen-wg-origins.timer
 fi
 grep -Fxq "WG_PROXY_DOMAIN=$domain" "$conf"
 grep -Fxq "WG_LAN_SLOTS=$slots" "$conf"

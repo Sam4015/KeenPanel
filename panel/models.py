@@ -223,12 +223,18 @@ class LocalApp(models.Model):
         ]
 
 
+class ProxyOrigin(models.Model):
+    host_id = models.UUIDField(primary_key=True)
+    target = models.CharField(max_length=64, unique=True, null=True)
+
+
 class ProxyGrant(models.Model):
+    # Unique per grant, even when the public hostname is stable.
     encrypted_session = models.TextField(blank=True, editable=False)
     app = models.ForeignKey(LocalApp, on_delete=models.CASCADE)
     session = models.ForeignKey("sessions.Session", on_delete=models.CASCADE)
     host_id = models.UUIDField(unique=True)
-    digest = models.CharField(max_length=64)
+    digest = models.CharField(max_length=64, db_index=True)
     expires = models.DateTimeField()
     redeemed = models.BooleanField(default=False)
 

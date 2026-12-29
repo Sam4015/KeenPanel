@@ -21,7 +21,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.views.decorators.http import require_GET, require_POST
 
-from . import wg_setup
+from . import wg_origins, wg_setup
 from .wg_onboarding import LoginBusy, login_lock
 from .client_summary import live_status
 from .models import Connection, DOMAIN_RE, LocalApp, PanelLink, ProxyGrant, Router, WireGuardPeer, validate_domain
@@ -1061,13 +1061,18 @@ def open_app(request, app):
                 apps_changed(request, app.peer, app.pk)
         except IntegrityError:
             return HttpResponseBadRequest("Этот адрес уже добавлен. Обновите карточку.")
+    grant_id = uuid.uuid4()
+    hostname = wg_origins.reserve(app) if settings.WG_HTTP_ORIGINS else grant_id.hex
+    if not hostname:
+        return HttpResponse("Готовим HTTPS-адреса для новых приложений. Повторите вход через несколько минут.",
+                            status=503, headers={"Retry-After": "300"})
     ticket = secrets.token_urlsafe(32)
-    grant = ProxyGrant.objects.create(
-        app=app, session_id=request.session.session_key, host_id=uuid.uuid4(),
+    ProxyGrant.objects.create(
+        app=app, session_id=request.session.session_key, host_id=grant_id,
         digest=hashlib.sha256(ticket.encode()).hexdigest(),
         expires=timezone.now() + timedelta(seconds=45))
     return render(request, "panel/proxy_entry.html", {
-        "host": f"{grant.host_id.hex}.{settings.WG_PROXY_DOMAIN}", "ticket": ticket,
+        "host": f"{hostname}.{settings.WG_PROXY_DOMAIN}", "ticket": ticket,
         "waiting_app": app if (not app.checked_at and app.peer.firewall_enabled
                                and app.login_mode not in ROUTER_MODES) else None,
     })

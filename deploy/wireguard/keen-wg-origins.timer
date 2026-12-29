@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the reserve of HTTPS addresses for KeenPanel
+
+[Timer]
+OnActiveSec=2min
+OnUnitInactiveSec=5min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

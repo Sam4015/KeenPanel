@@ -22,7 +22,8 @@ from django.db import close_old_connections
 from django.utils import timezone
 from yarl import URL
 
-from .models import ProxyGrant
+from .models import ProxyGrant, ProxyOrigin
+from .wg_origins import target_key
 from .secrets import encrypt_secret
 from .wg_auth import (SESSION_MODES, LoginError, Mode, credentials, login, reference_valid, session_cookies,
                       update_cookies, upstream_headers)
@@ -70,9 +71,15 @@ def authorize(host_id, token, issue=None):
     now = timezone.now()
     grant = ProxyGrant.objects.select_related(
         "app__peer__router__owner", "app__peer__router__wireguardlease", "session").filter(
-        host_id=host_id, expires__gt=now, redeemed=issue is None, session__expire_date__gt=now,
+        expires__gt=now, redeemed=issue is None, session__expire_date__gt=now,
         digest=hashlib.sha256(token.encode()).hexdigest()).first()
     if grant is None or grant.app.peer.deleting:
+        return None
+    grant_id = grant.host_id.hex
+    if settings.WG_HTTP_ORIGINS:
+        if not ProxyOrigin.objects.filter(pk=host_id, target=target_key(grant.app)).exists():
+            return None
+    elif grant_id != host_id:
         return None
     owner = grant.app.peer.router.owner
     session = grant.session.get_decoded()
@@ -97,14 +104,14 @@ def authorize(host_id, token, issue=None):
     if mode == Mode.BASIC or (mode in SESSION_MODES and issue is not None):
         auth = credentials(grant.app)
     elif mode in SESSION_MODES:
-        auth = session_cookies(host_id, grant.encrypted_session, web=mode == Mode.WEB)
+        auth = session_cookies(grant_id, grant.encrypted_session, web=mode == Mode.WEB)
         if auth == "basic":
             mode, auth = Mode.BASIC, credentials(grant.app)
         elif auth == "manual":
             mode, auth = Mode.MANUAL, None
     elif mode != Mode.MANUAL:
         raise LoginError()
-    return Route(f"https://{host_id}.{settings.WG_PROXY_DOMAIN}", upstream, mode, host_id, auth,
+    return Route(f"https://{host_id}.{settings.WG_PROXY_DOMAIN}", upstream, mode, grant_id, auth,
                  grant.app.peer.ip, router_pin(grant.app))
 
 
@@ -261,6 +268,10 @@ def safe_location(route, path, value):
     return route.origin + dest._replace(scheme="", netloc="").geturl()
 
 
+def cookie_prefix(route):
+    return APP + route.host_id + "-" if settings.WG_HTTP_ORIGINS else APP
+
+
 def app_headers(request, route):
     headers = {k: request.headers[k] for k in REQUEST_HEADERS if k in request.headers}
     if "Origin" in request.headers:
@@ -269,9 +280,10 @@ def app_headers(request, route):
         headers["Referer"] = route.upstream + "/"
     if route.mode == Mode.MANUAL:
         cookies = SimpleCookie()
+        prefix = cookie_prefix(route)
         for name, value in request.cookies.items():
-            if name.startswith(APP) and len(name) > len(APP):
-                cookies[name[len(APP):]] = value
+            if name.startswith(prefix) and len(name) > len(prefix):
+                cookies[name[len(prefix):]] = value
         if cookies:
             headers["Cookie"] = cookies.output(header="", sep=";").strip()
     else:
@@ -279,14 +291,14 @@ def app_headers(request, route):
     return headers
 
 
-def set_cookies(response, upstream):
+def set_cookies(response, upstream, prefix):
     for line in upstream.headers.getall("Set-Cookie", []):
         cookies = SimpleCookie()
         cookies.load(line)
         for key, morsel in cookies.items():
             safe = SimpleCookie()
-            safe[APP + key] = morsel.value
-            out = safe[APP + key]
+            safe[prefix + key] = morsel.value
+            out = safe[prefix + key]
             out.update({"secure": True, "httponly": True, "samesite": "Strict", "path": "/"})
             for attr in ("max-age", "expires"):
                 if morsel[attr]:
@@ -317,7 +329,7 @@ async def exchange(request, route, path, headers):
                 if values != route.auth:
                     await save_session(route.host_id, values)
             elif route.mode == Mode.MANUAL:
-                set_cookies(response, result)
+                set_cookies(response, result, cookie_prefix(route))
             await response.prepare(request)
             async for chunk in result.content.iter_chunked(65536):
                 await response.write(chunk)
@@ -389,7 +401,12 @@ async def entry(request, host_id):
     if route.mode in SESSION_MODES:
         async with page_client(request, route) as upstream:
             values = await login(upstream, route, response)
-            await save_session(host_id, values)
+            await save_session(route.host_id, values)
+    if settings.WG_HTTP_ORIGINS:
+        response.headers["Clear-Site-Data"] = '"cache", "storage"'
+        for name in request.cookies:
+            if name.startswith(APP):
+                response.set_cookie(name, "", max_age=0, secure=True, httponly=True, path="/")
     response.set_cookie(AUTH, token, secure=True, httponly=True, samesite="Strict", max_age=900, path="/")
     return response
 
@@ -427,6 +444,10 @@ async def dispatch(request):
     match = re.fullmatch(r"([0-9a-f]{32})\." + re.escape(settings.WG_PROXY_DOMAIN), host)
     if (not match or not proxy_enabled() or request.headers.getall("X-Forwarded-Proto", []) != ["https"]
             or len(request.headers.getall("Host", [])) != 1 or len(request.headers.getall("Origin", [])) > 1):
+        raise web.HTTPForbidden()
+    # An app must never be able to intercept a later ticket navigation.
+    if settings.WG_HTTP_ORIGINS and (
+            "Service-Worker" in request.headers or request.headers.get("Sec-Fetch-Dest") == "serviceworker"):
         raise web.HTTPForbidden()
     host_id = match[1]
     path = request.raw_path

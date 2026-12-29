@@ -321,13 +321,22 @@ def activate_apps(args, app, user, group, env, venv):
     files = installed_files(app, {**APP_FILES, "hub.py": FILES["hub.py"]})
     _, service = next(units({PROXY: files[PROXY]}, user, group, env, app, venv))
     live = Path("/etc/letsencrypt/live") / cert
-    host = os.urandom(16).hex() + "." + domain
+    if args.http_origins:
+        require(domain == args.host and cert == "keenpanel-apps-1", "Проверьте режим HTTP-01.")
+        label = (CONF / "https/1.names").read_text().splitlines()[0]
+        require(re.fullmatch("[a-f0-9]{32}", label), "Проверьте адрес прокси.")
+    else:
+        label = os.urandom(16).hex()
+    host = label + "." + domain
     run("openssl", "x509", "-in", live / "fullchain.pem", "-checkend", "86400", "-noout")
     require("does match certificate" in run("openssl", "x509", "-in", live / "fullchain.pem",
             "-noout", "-checkhost", host), "Сертификат не покрывает поддомены приложений.")
     require((live / "privkey.pem").is_file(), "Не найден ключ TLS.")
     site = files["gateway.nginx"].replace("/etc/letsencrypt/live/apps.example.net", str(live))
-    site = site.replace("apps.example.net", domain)
+    if args.http_origins:
+        site = site[:site.index("server {")] + "include /etc/keen-wg/https/*.site;\n"
+    else:
+        site = site.replace("apps.example.net", domain)
     run(*NGINX, "-t")
     panel_ok(args.host)
     print(f"Проверки пройдены. *.{domain}, LAN {lan}, UDP {args.port}–{args.port+slots-1}.", flush=True)
@@ -340,6 +349,10 @@ def activate_apps(args, app, user, group, env, venv):
     for path in (hub_env, panel_env, helper):
         shutil.copy2(path, backup / path.name)
     options = f"WG_LAN_SLOTS={slots}\nWG_LAN_IP={lan}\n".encode()
+    if args.http_origins:
+        options_panel = b"WG_HTTP_ORIGINS=1\n"
+    else:
+        options_panel = b""
     created = []
     restarting = False
 
@@ -366,7 +379,7 @@ def activate_apps(args, app, user, group, env, venv):
         stop()
         atomic_env(helper, files["hub.py"].encode())
         atomic_env(hub_env, hub_env.read_bytes() + options)
-        atomic_env(panel_env, panel_env.read_bytes() + options +
+        atomic_env(panel_env, panel_env.read_bytes() + options + options_panel +
                    f"WG_PANEL_HOST={args.host}\nWG_PROXY_DOMAIN={domain}\n".encode())
         start()
         run("systemctl", "start", "keen-wg-check.service", PROXY)
@@ -411,7 +424,7 @@ def activate(args):
     app, user, group, env, venv = layout(args.migrate_root)
     if args.apps_domain is not None:
         return activate_apps(args, app, user, group, env, venv)
-    require(not any((args.lan_slots, args.cert_name, args.move_peers, args.lan_ip)), "Укажите --apps-domain.")
+    require(not any((args.lan_slots, args.cert_name, args.move_peers, args.lan_ip, args.http_origins)), "Укажите --apps-domain.")
     source = old_database(app, Path(env)) if args.migrate_root else None
     require((app / "panel/management/commands/wg_onboard.py").is_file(), "Сначала обновите панель.")
     files = installed_files(app)
@@ -497,7 +510,8 @@ if __name__ == "__main__":
                         help="Move a legacy root panel and its local SQLite database to a dedicated account")
     parser.add_argument("--check", action="store_true", help="Only run preflight checks")
     parser.add_argument("--apps-domain", help="Enable HTTPS applications on an already activated hub")
-    parser.add_argument("--cert-name", help="Wildcard certificate directory name under /etc/letsencrypt/live")
+    parser.add_argument("--cert-name", help="Certificate directory name under /etc/letsencrypt/live")
+    parser.add_argument("--http-origins", action="store_true", help="Use prepared HTTP-01 application names")
     parser.add_argument("--lan-slots", type=int, default=0, help="Number of reserved UDP ports including the base port")
     parser.add_argument("--lan-ip")
     parser.add_argument("--move-peers", action="store_true", help="Acknowledge changes to existing peer endpoint ports")

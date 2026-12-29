@@ -7,6 +7,9 @@ on:
       - 'scripts/finish-install.sh'
       - 'scripts/activate-hub.py'
       - 'scripts/duckdns_apps.py'
+      - 'scripts/app_certificates.py'
+      - 'deploy/wireguard/keen-wg-origins.*'
+      - 'deploy/wireguard/gateway.nginx'
       - 'scripts/update.sh'
       - 'scripts/uninstall.sh'
       - '.github/workflows/standalone.yml'
@@ -90,15 +93,31 @@ jobs:
           #!/bin/bash
           set -eu
           [[ " $* " == *' --register-unsafely-without-email '* && " $* " != *' --email '* ]]
+          [[ " $* " == *' --webroot '* && " $* " != *' --manual '* ]]
           name=panel.example.invalid
-          if [[ " $* " == *' --manual '* ]]; then
-              [[ " $* " == *' -d *.panel.example.invalid '* ]]
-              name=keen-wg-apps
+          san=
+          while (( $# )); do
+              case "$1" in
+                  --cert-name) shift; name=$1 ;;
+                  -d)
+                      shift
+                      [[ "$1" == panel.example.invalid || "$1" =~ ^[0-9a-f]{32}\.panel\.example\.invalid$ ]]
+                      san="${san:+$san,}DNS:$1"
+                      ;;
+              esac
+              shift
+          done
+          if [[ "$name" != panel.example.invalid ]]; then
+              echo ok >/var/www/letsencrypt/.well-known/acme-challenge/test
+              chmod 0644 /var/www/letsencrypt/.well-known/acme-challenge/test
+              host=${san%%,*}
+              curl -q --noproxy '*' -fsS --retry 5 --retry-all-errors --retry-delay 1 -H "Host: ${host#DNS:}" \
+                  http://127.0.0.1/.well-known/acme-challenge/test | grep -Fx ok
           fi
           base=/etc/letsencrypt/live/$name
           mkdir -p "$base"
           openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3 \
-            -subj /CN="$name" -addext "subjectAltName=DNS:${name/keen-wg-apps/*.panel.example.invalid}" \
+            -subj /CN="$name" -addext "subjectAltName=$san" \
             -keyout "$base/privkey.pem" -out "$base/fullchain.pem"
           cat "$base/fullchain.pem" >> "$CURL_CA_BUNDLE"
           STUB
@@ -107,7 +126,21 @@ jobs:
           sudo env PATH="$lab:/usr/sbin:/usr/bin:/sbin:/bin" CURL_CA_BUNDLE="$lab/ca.crt" \
             bash scripts/install.sh --domain panel.example.invalid </dev/null | sed '/Временный пароль/d'
           sudo test ! -e "$app/.finish-install"
-          sudo systemctl is-active keen-wg-proxy.service
+          sudo systemctl is-active keen-wg-proxy.service keen-wg-origins.timer
+          sudo grep -Fxq 'WG_HTTP_ORIGINS=1' /etc/keen-wg/panel.env
+          sudo -u keenetic-webpanel python3 - <<'PY'
+          import sqlite3
+          with sqlite3.connect('/var/lib/keenetic-webpanel/data.sqlite3') as db:
+              assert db.execute('select count(*) from panel_proxyorigin where target is null').fetchone() == (20,)
+              db.execute("update panel_proxyorigin set target=host_id")
+          PY
+          sudo env PATH="$lab:/usr/sbin:/usr/bin:/sbin:/bin" CURL_CA_BUNDLE="$lab/ca.crt" \
+            /usr/bin/python3 -I /usr/local/lib/keen-wg/app_certificates.py refill panel.example.invalid
+          sudo -u keenetic-webpanel python3 - <<'PY'
+          import sqlite3
+          with sqlite3.connect('/var/lib/keenetic-webpanel/data.sqlite3') as db:
+              assert db.execute('select count(*), count(target) from panel_proxyorigin').fetchone() == (40, 20)
+          PY
           sudo dkms status amneziawg | grep installed
           sudo grep -Fxq 'WG_LAN_SLOTS=32' /etc/keen-wg/panel.env
           test "$(sudo awg show wg-panel listen-port)" = 51871
