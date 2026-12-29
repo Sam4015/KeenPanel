@@ -1,7 +1,7 @@
 {% extends "panel/base.html" %}
 {% load static %}
 {% block styles %}
-  <link rel="stylesheet" href="{% static 'panel/traffic.css' %}?v=6">
+  <link rel="stylesheet" href="{% static 'panel/traffic.css' %}?v=7">
   <script src="{% static 'panel/traffic.js' %}?v=7" defer></script>
 {% endblock %}
 {% block title %}{{ client_title }}{% endblock %}
@@ -56,33 +56,8 @@
         {% elif not routes.0.app %}<span class="route-label">{{ routes.0.label }}</span>{% endif %}
       </div>
       {% endif %}
-      {% if show_access_help %}
-        {% if live.step == "checking" or live.step == "retry" %}
-          {% include "panel/wg_progress.html" %}
-        {% elif live.step == "disconnected" %}
-          <div class="wg-guide">Проверьте, включён ли туннель AmneziaWG на роутере.</div>
-        {% elif guide %}
-          {% include "panel/wg_guide.html" with on_card=True %}
-        {% elif peer and wg_connection.status == "offline" %}
-          <div class="wg-guide">
-            {% include "panel/wg_ssh_result.html" %}
-            <strong>Туннель подключён, управление недоступно</strong>
-            <small>{{ wg_connection.diagnostic_message }}</small>
-          </div>
-          {% if live.step == "token" %}
-            <a class="primary wide" href="{% url 'wg_rci' router.pk %}">Проверить токен</a>
-          {% elif editors.upgrade and live.step != "password" and live.step != "rights" %}
-            <form method="post" action="{% url 'wg_access' router.pk %}">{% csrf_token %}
-              <button type="submit" class="primary wide" name="access" value="reuse">Перейти на HTTPS</button>
-            </form>
-          {% elif live.step == "rights" or live.step == "denied" %}
-            <details class="wg-guide"><summary>Что проверить на роутере</summary>
-              Проверьте права пользователя на управление и доступ с адреса хаба на интерфейсе AmneziaWG. Не открывайте HTTP всему интернету.
-            </details>
-          {% else %}
-            <a class="primary wide" href="{% url 'wg_access' router.pk %}">{% if live.step == "password" %}Проверить логин и пароль{% elif live.step == "certificate" %}Проверить сертификат{% else %}Проверить настройки доступа{% endif %}</a>
-          {% endif %}
-        {% elif peer and wg_connection.status == "online" and not proxy_ready %}
+      {% if show_access_help and not access_in_diagnostics and not tunnel_issue %}
+        {% if peer and wg_connection.status == "online" and not proxy_ready %}
           <div class="wg-guide">Управление работает. Для открытия веб-интерфейса настройте HTTPS-прокси на сервере панели.</div>
         {% elif peer and wg_connection.wg_tls_pin == "pending" %}
           <a class="primary wide" href="{% url 'wg_access' router.pk %}">Проверить настройки доступа</a>
@@ -175,47 +150,7 @@
       </dialog>
       <div class="router-connections-grid">
         {% if peer %}
-        <details class="channel"{% if wg_connection.firmware_update_available %} data-update{% endif %}{% if not wg_connection %} open{% endif %}>
-          <summary{% if stability %} class="net-head"{% endif %}><span class="symbol"><svg><use href="#i-lock"/></svg></span>
-            <span class="grow"><strong>{% if single_tunnel %}Диагностика подключения{% else %}AmneziaWG{% endif %}</strong>
-              {% if not single_tunnel %}<small>RCI · <span data-live="rci">{{ live.fields.rci }}</span></small>{% endif %}
-            </span>
-            {% if not single_tunnel %}{% include "panel/tunnel_state.html" %}{% endif %}
-            <svg><use href="#i-right"/></svg>
-            {% if stability %}
-            <span class="net-summary">
-              <span class="tunnel-strip" aria-hidden="true">{% for state in stability.slots %}<i class="{{ state }}"></i>{% endfor %}</span>
-              <span class="net-line"><span>Туннель · 24 ч</span><span>{% if stability.count %}Периодов офлайн · {{ stability.count }}{% else %}Обрывов не замечено{% endif %}</span></span>
-            </span>
-            {% endif %}
-          </summary>
-          {% if stability %}
-            <div class="tunnel-events">
-              <small>По замерам VPS · Полоса за каждые 30 минут. Серый цвет означает отсутствие данных.</small>
-              {% if stability.events %}
-                <small>Последние наблюдения офлайн</small>
-                {% for a,b in stability.events %}<div class="net-line"><span>{{ a|date:"d.m H:i" }}{% if a != b %} – {{ b|date:"H:i" }}{% endif %}</span><b>Офлайн</b></div>{% endfor %}
-              {% endif %}
-            </div>
-          {% endif %}
-          {% if single_tunnel %}
-            <div class="between"><strong>AmneziaWG</strong>{% include "panel/tunnel_state.html" %}</div>
-            <small>Автопроверка RCI через AmneziaWG каждые 180 минут</small>
-          {% endif %}
-          {% if rci_sources %}{% include "panel/wg_setup.html" %}{% endif %}
-          {% include "panel/wireguard.html" %}
-          {% if wg_connection %}
-            <p>{{ wg_connection.name }} · <span data-live="rci_note">{{ wg_connection.diagnostic_message }}</span></p>
-            {% include "panel/maintenance.html" with c=wg_connection origin="router" %}
-          {% endif %}
-          {% if router_app %}
-            <div class="app-item shortcut">
-              {% include "panel/app_icon.html" with kind="keenetic" %}
-              <div><strong>{{ router_app.name }}</strong>{% include "panel/wg_status.html" with app=router_app compact_time=True %}</div>
-              {% include "panel/app_options.html" with app=router_app %}
-            </div>
-          {% elif wg_connection and routes and not quick_router %}<a href="{% url 'wg_app_add' router.pk %}?preset=keenetic">Добавить вход в Keenetic через AmneziaWG</a>{% endif %}
-        </details>
+        {% include "panel/wireguard.html" %}
         {% elif setup_wg and wg_available %}
           <form action="{% url 'wg_action' router.pk 'create' %}" method="post">{% csrf_token %}<button class="secondary">Создать AmneziaWG повторно</button></form>
         {% endif %}

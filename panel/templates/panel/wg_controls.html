@@ -1,0 +1,96 @@
+<details id="wg-management">
+  <summary><svg><use href="#i-settings"/></svg>Управление туннелем<svg><use href="#i-right"/></svg></summary>
+  <div class="wg-actions">
+    {% if not show_import %}{% include "panel/download.html" %}{% endif %}
+    {% if connections and not tunnel_issue or not peer.enabled %}{% include "panel/wg_refresh.html" %}{% endif %}
+    {% if tunnel_issue and can_check_rci and connections %}{% include "panel/check.html" with origin="router" %}{% endif %}
+    {% if peer.enabled %}
+      <form method="post" action="{% url 'wg_action' router.pk 'disable' %}" onsubmit="return window.confirm('Отключить туннель?')">{% csrf_token %}<button class="secondary" name="confirm" value="disable">Отключить</button></form>
+    {% endif %}
+    <form method="post" action="{% url 'wg_action' router.pk 'rotate' %}" onsubmit="return window.confirm('Отозвать ключ? Потребуется импорт нового файла.')">{% csrf_token %}<button class="secondary" name="confirm" value="rotate">Перевыпустить</button></form>
+    {% if editors.check_https and wg_connection.status == "online" %}
+      <form method="post" action="{% url 'connection_check' router.pk wg_connection.pk %}">{% csrf_token %}
+        <button type="submit" class="secondary" name="check_https" value="1">Проверить HTTPS вручную</button>
+      </form>
+    {% endif %}
+  </div>
+  {% if editors.check_https and wg_connection.wg_https_paused %}<small>Автопроверка HTTPS остановлена после {{ wg_connection.HTTPS_MISS_LIMIT }} попыток. HTTP продолжает работать внутри туннеля.</small>{% endif %}
+</details>
+<details class="wg-firewall" id="wg-firewall"{% if not peer.firewall_enabled and peer.permits.exists %} open{% endif %}>
+  <summary><svg><use href="#i-shield"/></svg>Межсетевой экран
+    <small>{% if peer.firewall_enabled %}Авто{% elif peer.permits.exists %}Отзыв правил{% else %}Вручную{% endif %}</small><svg><use href="#i-right"/></svg>
+  </summary>
+  <p class="muted">Разрешать TCP только с адреса хаба через AmneziaWG к портам всех текущих и новых приложений. Сверка при изменениях и каждые 180 минут. Ручные правила сохраняются.</p>
+  {% if peer.wan_guard %}
+    <p><strong>Внешний доступ · IPv4</strong></p>
+    {% if peer.wan_http_only %}
+      <small>Выбран запрет только HTTP со стороны провайдера. HTTPS может быть доступен по домену и внешнему IP.</small>
+    {% else %}
+      <small>Для этого туннеля выбран запрет HTTP и HTTPS. Прямой вход по домену может не работать.</small>
+    {% endif %}
+    {% if peer.firewall_enabled %}
+      <small>После смены IP или перезагрузки нажмите «Проверить сейчас». IPv6 проверьте отдельно.</small>
+    {% else %}
+      <small>Проверка WAN выключена. Уже созданные запреты остаются на роутере.</small>
+    {% endif %}
+  {% elif peer.firewall_enabled and peer.rci and not peer.deleting and not peer.wan_denies.exists %}
+    <p><strong>Внешний доступ · IPv4</strong></p>
+    <small>Панель пока не проверяет вход из интернета. Можно запретить HTTP со стороны провайдера, сохранив настройки HTTPS.</small>
+    <form method="post" action="{% url 'wg_action' router.pk 'guard-http' %}" onsubmit="return window.confirm('Запретить HTTP по внешнему IPv4? Проверьте запасной вход. Запрет останется на роутере при удалении клиента.')">
+      {% csrf_token %}
+      <button class="secondary" name="confirm" value="guard-http">Закрыть HTTP из интернета</button>
+    </form>
+  {% endif %}
+  <p role="status" data-rules-note{% if not peer.firewall_message %} hidden{% endif %}><span data-live="rules">{{ live.fields.rules }}</span><small data-live="rules_checked">{{ live.fields.rules_checked }}</small></p>
+  {% if peer.permits.exists %}
+    <details><summary>Списки под контролем панели</summary>
+      {% for rule in peer.permits.all %}<small>{{ rule.label }} · {{ rule.device }} · {{ rule.source }} → {{ rule.destination }}:{{ rule.port }}</small>{% endfor %}
+    </details>
+  {% endif %}
+  {% if peer.firewall_enabled %}
+    <form method="post" action="{% url 'wg_action' router.pk 'firewall-off' %}" onsubmit="return window.confirm('Отключить автоматизацию и отозвать разрешения панели?{% if peer.wan_guard %} Запреты WAN останутся на роутере.{% endif %}')">{% csrf_token %}
+      <button class="secondary" name="confirm" value="firewall-off">Отключить и отозвать правила</button>
+    </form>
+  {% elif peer.permits.exists %}
+    <p>Оставьте туннель и RCI включёнными до завершения отзыва.</p>
+  {% elif peer.rci.endpoint|slice:":8" == "https://" or peer.rci and peer.firewall_http %}
+    <form method="post" action="{% url 'wg_action' router.pk 'firewall-on' %}" onsubmit="return window.confirm('Разрешить панели изменять межсетевой экран этого роутера для всех добавленных приложений?{% if peer.wan_guard %} Панель также попытается закрыть {% if peer.wan_http_only %}только HTTP{% else %}HTTP и HTTPS{% endif %} по внешнему IPv4.{% endif %}')">{% csrf_token %}
+      <button class="secondary" name="confirm" value="firewall-on">Включить управление правилами</button>
+    </form>
+  {% else %}
+    <a class="client-manage" href="{% url 'wg_access' router.pk %}">Подключить управление</a>
+  {% endif %}
+</details>
+{% if wg_connection or router_app %}
+<details id="wg-maintenance"{% if wg_connection.firmware_update_available %} data-update{% endif %}>
+  <summary><svg><use href="#i-router"/></svg>Обслуживание<svg><use href="#i-right"/></svg></summary>
+  {% if wg_connection %}{% include "panel/maintenance.html" with c=wg_connection origin="router" %}{% endif %}
+  {% if router_app %}
+    <div class="app-item shortcut">
+      {% include "panel/app_icon.html" with kind="keenetic" %}
+      <div><strong>{{ router_app.name }}</strong>{% include "panel/wg_status.html" with app=router_app compact_time=True %}</div>
+      {% include "panel/app_options.html" with app=router_app %}
+    </div>
+  {% elif wg_connection and routes and not quick_router %}<a href="{% url 'wg_app_add' router.pk %}?preset=keenetic">Добавить вход в Keenetic через AmneziaWG</a>{% endif %}
+</details>
+{% endif %}
+<details id="wg-remove">
+  <summary><svg><use href="#i-lock"/></svg>Удаление доступа<svg><use href="#i-right"/></svg></summary>
+  {% if wg_connection %}{% include "panel/connection_delete.html" with connection=wg_connection %}{% endif %}
+  <button type="button" class="danger-button" aria-haspopup="dialog" data-modal="delete-tunnel">Удалить AmneziaWG</button>
+  <dialog id="delete-tunnel" aria-labelledby="delete-tunnel-title">
+    <h2 id="delete-tunnel-title">Удалить AmneziaWG?</h2>
+    <p>{{ router.name }} · {{ peer.ip }}</p>
+    {% if peer.firewall_enabled or peer.permits.exists %}
+      {% include "panel/connection_firewall.html" %}
+    {% else %}
+      <p>Панель отзовёт ключ на сервере и удалит доступ RCI и все приложения этого туннеля. Профиль на Keenetic останется.</p>
+      <p>Клиент, сохранённые ссылки и другие подключения сохранятся.</p>
+      <form method="post" class="client-dialog-actions" action="{% url 'wg_action' router.pk 'delete' %}">
+        {% csrf_token %}
+        <button type="button" class="secondary" data-dismiss autofocus>Отмена</button>
+        <button type="submit" class="danger-button" name="confirm" value="delete">Удалить AmneziaWG</button>
+      </form>
+    {% endif %}
+  </dialog>
+</details>

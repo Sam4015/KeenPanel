@@ -30,6 +30,70 @@ class ConnectionDeleteTests(TestCase):
             endpoint="http://10.77.0.2:80", username="admin", password="lab-only")
         self.rci_path = self.base + f"connections/{self.rci.pk}/delete/"
 
+    def setup_online_tunnel(self):
+        self.setup_wg()
+        self.direct.delete()
+        self.peer.checked_at = self.peer.handshake = timezone.now()
+        self.peer.save()
+        self.rci.status = "online"
+        self.rci.checked_at = timezone.now()
+        self.rci.save()
+
+    def diagnostics(self):
+        page = self.client.get(self.base, secure=True)
+        self.assertContains(page, 'data-live-tunnel', count=1)
+        card = page.content.decode().split('<div class="wg-diagnostics">', 1)[1]
+        summary, more = card.split('<details id="wg-technical">', 1)
+        return summary, more, page.context["live"]["revision"]
+
+    def test_diagnostics_keep_removal_and_management_out_of_the_summary(self):
+        self.setup_online_tunnel()
+        summary, more, _ = self.diagnostics()
+        self.assertEqual(summary.count("Проверить сейчас"), 1)
+        self.assertNotIn("Последний handshake", summary)
+        self.assertNotIn("Проверить туннель", summary)
+        technical, menu = more.split('<details class="wg-tools" id="wg-tools"', 1)
+        self.assertIn("Последний handshake", technical)
+        actions, removal = menu.split('<details id="wg-remove">', 1)
+        for text in ("Удалить доступ RCI", "Удалить AmneziaWG"):
+            self.assertNotIn(text, summary + technical + actions)
+            self.assertIn(text, removal)
+        self.assertIn('value="delete-rci"', removal)
+        self.assertIn('data-modal="delete-tunnel"', removal)
+        self.assertIn("Проверить туннель", actions)
+        self.assertIn('id="wg-firewall"', actions)
+        self.assertIn('id="wg-maintenance"', actions)
+
+    def test_diagnostics_offer_recovery_when_only_tunnel_state_changes(self):
+        self.setup_online_tunnel()
+        _, _, healthy = self.diagnostics()
+        self.peer.handshake -= timedelta(minutes=6)
+        self.peer.save()
+        summary, more, offline = self.diagnostics()
+        self.assertNotEqual(healthy, offline)
+        self.assertIn("Последний замер RCI", summary)
+        self.assertIn("Проверить туннель", summary)
+        self.assertNotIn('class="check"', summary)
+        self.assertIn('class="check"', more)
+        self.peer.enabled = False
+        self.peer.save()
+        summary, _, disabled = self.diagnostics()
+        self.assertNotEqual(offline, disabled)
+        self.assertIn("Включить туннель", summary)
+        self.assertNotIn("Проверить туннель", summary)
+
+    def test_diagnostics_offer_credentials_instead_of_retrying_refused_login(self):
+        from .management.commands.check_status import WG_LOGIN_REFUSED
+
+        self.setup_online_tunnel()
+        self.rci.status = "offline"
+        self.rci.diagnostic_message = WG_LOGIN_REFUSED
+        self.rci.save()
+        summary, _, _ = self.diagnostics()
+        self.assertIn("Проверить логин и пароль", summary)
+        self.assertNotIn("Проверить туннель", summary)
+        self.assertNotIn('class="check"', summary)
+
     def test_only_selected_connection_goes_away_even_if_last(self):
         link = self.owner.panels.create(router=self.router, kind="router", domain="home.keenetic.pro")
         second = self.router.connections.create(name="Офис", endpoint="https://office.netcraze.link", method="direct")

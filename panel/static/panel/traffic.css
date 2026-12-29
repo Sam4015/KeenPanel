@@ -178,10 +178,49 @@
   .net-bytes,.net-line b { font-size:12px }
 }
 .net-summary { display:block; grid-column:1/-1 }
-details[open]>.net-head>svg { transform:rotate(90deg) }
-.channel > .net-head { display:grid; grid-template-columns:auto 1fr auto auto }
-.channel > .net-head > svg { grid-area:1/-2 }
 .tunnel-strip { display:flex; gap:2px; margin-bottom:5px }
 .tunnel-strip i { flex:1; height:12px; border-radius:3px; background:var(--state,var(--edge)) }
 .tunnel-strip .unknown { background:var(--edge) }
 .tunnel-events { padding-bottom:12px }
+
+/* The menu is an ordinary disclosure. Its handle stays next to the heading. */
+.wg-diagnostics { position:relative }
+.channels:not(.single-tunnel) .wg-diagnostics { padding-block:14px; border-top:1px solid var(--line) }
+.wg-title { padding-right:40px; margin-bottom:10px }
+.wg-title h3 { font-size:15px; overflow-wrap:normal }
+.wg-title .symbol { width:36px; height:36px }
+.wg-diagnostics .net-summary { margin:12px 0 }
+.wg-indicator { min-height:38px; gap:8px }
+.wg-indicator .state { font-size:12px; border-radius:20px; padding:5px 10px; background:var(--wash) }
+.wg-indicator :is(.state,.badge) { max-width:55% }
+.wg-check { flex-wrap:wrap; gap:6px; margin:9px 0 14px }
+.wg-check small { margin:0 0 0 auto }
+.wg-check .text-btn { background:var(--soft); font-size:13px; padding-inline:12px }
+.wg-tools>summary { position:absolute; top:-4px; right:-6px; width:44px; height:44px; display:grid;
+  place-items:center; list-style:none; border-radius:12px; padding:0; color:var(--muted) }
+.channels:not(.single-tunnel) .wg-tools>summary { top:10px }
+.wg-tools[open]>summary { color:var(--blue); background:var(--soft) }
+.wg-diagnostics .wg-tools>summary svg:last-child { color:inherit; width:22px; height:22px; margin:0; transform:none }
+.wg-tools>details,#wg-technical { margin:0; border-top:1px solid var(--line) }
+:is(.wg-tools>details,#wg-technical)>summary { display:flex; gap:9px; align-items:center; list-style:none; min-height:50px }
+:is(.wg-tools>details,#wg-technical)>summary svg { color:var(--blue); width:17px }
+:is(.wg-tools>details,#wg-technical)>summary svg:last-child { margin:0 0 0 auto }
+.wg-tools>details>summary small { margin:0 0 0 auto }
+.wg-tools>details>summary small+svg:last-child { margin-left:0 }
+.wg-tools>details[open],#wg-technical[open] { padding-bottom:14px }
+.wg-tools .maintenance,#wg-technical .wg-values { border:0; padding-top:0; margin-top:0 }
+.wg-tools .wg-actions { margin-top:4px }
+#wg-remove>.danger-button { width:100%; margin-top:8px }
+#wg-technical,.wg-tools>details { scroll-margin-top:80px }
+#wg-technical .tunnel-events small:first-child { margin-top:0 }
+.wg-diagnostics .wg-guide>strong { color:var(--amber) }
+.wg-diagnostics .wg-progress { margin:12px 0 }
+.single-tunnel .wg-diagnostics { margin-bottom:-10px }
+@media(max-width:390px) {
+  .wg-title { gap:8px }
+  .wg-title h3 { font-size:14px }
+  .wg-indicator { font-size:13px }
+  .wg-indicator :is(.state,.badge) { padding:5px 8px; font-size:11px }
+  .wg-check .text-btn { font-size:12px; padding-inline:9px }
+  .wg-check small { font-size:11px }
+}

@@ -1,0 +1,23 @@
+{% if live.step == "checking" or live.step == "retry" %}
+  {% include "panel/wg_progress.html" %}
+{% elif guide %}
+  {% include "panel/wg_guide.html" with on_card=True %}
+{% else %}
+  <div class="wg-guide">
+    {% include "panel/wg_ssh_result.html" %}
+    {{ wg_connection.diagnostic_message|default:"Не удалось получить данные от роутера." }}
+  </div>
+  {% if live.step == "token" %}
+    <a class="primary wide" href="{% url 'wg_rci' router.pk %}">Проверить токен</a>
+  {% elif editors.upgrade and live.step != "password" and live.step != "rights" %}
+    <form method="post" action="{% url 'wg_access' router.pk %}">{% csrf_token %}
+      <button type="submit" class="primary wide" name="access" value="reuse">Перейти на HTTPS</button>
+    </form>
+  {% elif live.step == "rights" or live.step == "denied" %}
+    <details class="wg-guide"><summary>Что проверить на роутере</summary>
+      Проверьте права пользователя на управление и доступ с адреса хаба на интерфейсе AmneziaWG. Не открывайте HTTP всему интернету.
+    </details>
+  {% elif live.step != "failed" or not can_check_rci %}
+    <a class="primary wide" href="{% url 'wg_access' router.pk %}">{% if live.step == "password" %}Проверить логин и пароль{% elif live.step == "certificate" %}Проверить сертификат{% else %}Проверить настройки доступа{% endif %}</a>
+  {% endif %}
+{% endif %}

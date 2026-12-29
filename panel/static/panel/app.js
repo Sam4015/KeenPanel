@@ -557,9 +557,7 @@ function bindRouter(signal) {
   }
   document.querySelector("[data-open-firewall]")?.addEventListener("click", () => {
     clientSettings.close();
-    const firewall = document.getElementById("wg-firewall");
-    firewall.closest(".channel").open = firewall.open = true;
-    firewall.querySelector("summary").focus();
+    openFirewall();
   });
 
   let copyTimeout;
@@ -817,7 +815,15 @@ function bindHealth(signal) {
   });
 }
 
+function openFirewall() {
+  const firewall = document.getElementById("wg-firewall");
+  if (!firewall) return;
+  firewall.closest(".wg-tools").open = firewall.open = true;
+  firewall.querySelector("summary").focus();
+}
+
 bindContent(document, lifetime.signal);
+if (location.hash === "#wg-firewall") openFirewall();
 
 // Activity belongs to the signed-in account. Keep device names out of browser storage.
 const bell = document.querySelector("[data-bell]");

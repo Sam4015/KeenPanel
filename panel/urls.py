@@ -260,6 +260,13 @@ def router_detail(request, pk):
     if info["peer"]:
         info["show_import"] = (info["peer"].enabled and not info["peer"].handshake
                                and (info["setup_wg"] or not info["routes"]))
+        peer, profile, live = info["peer"], info["wg_connection"], info["live"]
+        # Prefer a tunnel check to another RCI login until the hub sees the router.
+        info["tunnel_issue"] = not peer.enabled or not peer.registered or (
+            bool(peer.handshake) and live["tunnel"] != "online")
+        info["access_in_diagnostics"] = bool(profile and peer.handshake and profile.status != "online")
+        info["can_check_rci"] = (len(connections) <= 1 and not (profile and profile.wg_setup_started)
+                                 and live["step"] not in ("password", "token", "retry"))
         info["guide"] = wg_setup.guided_access(info["peer"], info["wg_connection"])
         if info["setup_wg"] and request.session.get("wg_download") == [router.pk, info["peer"].public]:
             del request.session["wg_download"]

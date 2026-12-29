@@ -127,7 +127,7 @@ def live_status(peer, connections):
         lan = home_address(peer, wg)
     except HubError:
         lan = ""
-    revision = (step, lan, wg.pk if wg else None, wg.wg_retries if wg else None,
+    revision = (step, tunnel, detail, bool(peer.handshake), lan, wg.pk if wg else None, wg.wg_retries if wg else None,
                 wg.checked_at if wg and wg.status == "offline" else None,
                 wg.diagnostic_message if wg and wg.status == "offline" else "")
     return {

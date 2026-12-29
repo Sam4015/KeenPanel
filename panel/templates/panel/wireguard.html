@@ -1,3 +1,53 @@
+<div class="wg-diagnostics">
+  <div class="row wg-title">
+    <span class="symbol"><svg><use href="#i-lock"/></svg></span>
+    <h3>{% if single_tunnel %}Диагностика подключения{% else %}AmneziaWG{% endif %}</h3>
+  </div>
+  {% if stability %}
+    <div class="net-summary">
+      <div class="tunnel-strip" aria-hidden="true">{% for state in stability.slots %}<i class="{{ state }}"></i>{% endfor %}</div>
+      <div class="net-line"><span>Туннель · 24 ч</span><span>{% if stability.count %}Периодов офлайн · {{ stability.count }}{% elif "unknown" in stability.slots %}Серый — нет данных{% else %}Обрывов не замечено{% endif %}</span></div>
+    </div>
+  {% endif %}
+  <div class="between wg-indicator">
+    <strong>{% if single_tunnel %}AmneziaWG{% else %}Туннель{% endif %}</strong>
+    {% include "panel/tunnel_state.html" %}
+  </div>
+  <div class="between wg-indicator">
+    <strong>{% if tunnel_issue and wg_connection %}Последний замер RCI{% else %}Управление роутером{% endif %}</strong>
+    <span class="badge {% if tunnel_issue or not wg_connection or live.step == 'retry' %}unknown{% else %}{{ wg_connection.status }}{% endif %}"><i></i><span data-live="rci">{{ live.fields.rci }}</span></span>
+  </div>
+  {% if tunnel_issue %}
+    <div class="wg-guide" role="status">
+      {% if not peer.enabled %}
+        <strong>Туннель отключён в панели</strong>
+        <form method="post" action="{% url 'wg_action' router.pk 'enable' %}">{% csrf_token %}<button class="secondary">Включить туннель</button></form>
+      {% else %}
+        {% if not peer.registered %}Сервер пока не подтвердил регистрацию туннеля.
+        {% elif live.tunnel == "unknown" %}Нет свежих данных с сервера. Проверьте состояние туннеля.
+        {% else %}Роутер давно не выходил на связь. Проверьте интернет и подключение AmneziaWG на роутере.{% endif %}
+        {% include "panel/wg_refresh.html" %}
+      {% endif %}
+    </div>
+  {% elif access_in_diagnostics %}
+    {% include "panel/wg_issue.html" %}
+  {% endif %}
+  {% if rci_sources %}{% include "panel/wg_setup.html" %}{% endif %}
+  <div class="between wg-check">
+    {% if can_check_rci and not tunnel_issue %}{% include "panel/check.html" with origin="router" %}{% endif %}
+    {% if wg_connection %}<small>RCI · <span data-live="rci_checked">{{ live.fields.rci_checked }}</span></small>{% endif %}
+  </div>
+  <details id="wg-technical">
+    <summary><svg><use href="#i-info"/></svg>Технические данные<svg><use href="#i-right"/></svg></summary>
+    {% if stability %}
+      <div class="tunnel-events">
+        <small>По замерам VPS · Полоса за каждые 30 минут. Серый цвет означает отсутствие данных.</small>
+        {% if stability.events %}
+          <small>Последние наблюдения офлайн</small>
+          {% for a,b in stability.events %}<div class="net-line"><span>{{ a|date:"d.m H:i" }}{% if a != b %} – {{ b|date:"H:i" }}{% endif %}</span><b>Офлайн</b></div>{% endfor %}
+        {% endif %}
+      </div>
+    {% endif %}
     <div class="wg-values">
       <div><small>VPN IP в конфиге</small><strong>{{ peer.ip }}{% if wg_network %}/{{ wg_network.prefixlen }}{% endif %}</strong></div>
       <div><small>Peer на сервере</small><strong data-live="registered">{{ live.fields.registered }}</strong></div>
@@ -13,88 +63,14 @@
       {% else %}
         <small>RCI через AmneziaWG · {{ rci_destination }}. Для входа через туннель браузер использует поддомен панели.</small>
       {% endif %}
+      <small>Автопроверка RCI через AmneziaWG каждые 180 минут</small>
+      <small data-live="rci_note">{{ live.fields.rci_note }}</small>
     {% endif %}
-    {% if not peer.handshake %}<p class="muted" data-before-join>{% if wg_network %}Перед импортом проверьте, что {{ wg_network }} не пересекается с локальными сетями и другими VPN роутера. {% endif %}Для импорта нужен AWG Manager или штатная поддержка AmneziaWG 2.0. Храните файл как пароль.</p>{% endif %}
-    <div class="wg-actions">
-      {% if not show_import %}{% include "panel/download.html" %}{% endif %}
-      {% if connections|length <= 1 and not wg_connection.wg_setup_started and live.step != "password" and live.step != "token" %}
-        {% include "panel/check.html" with origin="router" %}
-      {% endif %}
-      {% if editors.check_https and wg_connection.status == "online" %}
-        <form method="post" action="{% url 'connection_check' router.pk wg_connection.pk %}">{% csrf_token %}
-          <button type="submit" class="secondary" name="check_https" value="1">Проверить HTTPS вручную</button>
-        </form>
-      {% endif %}
-      {% if wg_connection %}{% include "panel/connection_delete.html" with connection=wg_connection %}{% endif %}
-    </div>
-    {% if editors.check_https and wg_connection.wg_https_paused %}<small>Автопроверка HTTPS остановлена после {{ wg_connection.HTTPS_MISS_LIMIT }} попыток. HTTP продолжает работать внутри туннеля.</small>{% endif %}
-    <details class="action-fold" id="wg-management"><summary>Управление туннелем</summary>
-    <div class="wg-actions">
-      {% if wg_connection or connections %}<form method="post" action="{% url 'wg_action' router.pk 'refresh' %}">{% csrf_token %}<button class="secondary">Проверить туннель</button></form>{% endif %}
-      {% if peer.enabled %}
-        <form method="post" action="{% url 'wg_action' router.pk 'disable' %}" onsubmit="return window.confirm('Отключить туннель?')">{% csrf_token %}<button class="secondary" name="confirm" value="disable">Отключить</button></form>
-      {% else %}
-        <form method="post" action="{% url 'wg_action' router.pk 'enable' %}">{% csrf_token %}<button class="secondary">Включить</button></form>
-      {% endif %}
-      <form method="post" action="{% url 'wg_action' router.pk 'rotate' %}" onsubmit="return window.confirm('Отозвать ключ? Потребуется импорт нового файла.')">{% csrf_token %}<button class="secondary" name="confirm" value="rotate">Перевыпустить</button></form>
-      <button type="button" class="danger-button" aria-haspopup="dialog" data-modal="delete-tunnel">Удалить AmneziaWG</button>
-    </div>
-    <dialog id="delete-tunnel" aria-labelledby="delete-tunnel-title">
-      <h2 id="delete-tunnel-title">Удалить AmneziaWG?</h2>
-      <p>{{ router.name }} · {{ peer.ip }}</p>
-      {% if peer.firewall_enabled or peer.permits.exists %}
-        {% include "panel/connection_firewall.html" %}
-      {% else %}
-        <p>Панель отзовёт ключ на сервере и удалит доступ RCI и все приложения этого туннеля. Профиль на Keenetic останется.</p>
-        <p>Клиент, сохранённые ссылки и другие подключения сохранятся.</p>
-        <form method="post" class="client-dialog-actions" action="{% url 'wg_action' router.pk 'delete' %}">
-          {% csrf_token %}
-          <button type="button" class="secondary" data-dismiss autofocus>Отмена</button>
-          <button type="submit" class="danger-button" name="confirm" value="delete">Удалить AmneziaWG</button>
-        </form>
-      {% endif %}
-    </dialog>
-    </details>
-    <details class="wg-firewall" id="wg-firewall"{% if not peer.firewall_enabled and peer.permits.exists %} open{% endif %}>
-      <summary>Межсетевой экран · {% if peer.firewall_enabled %}автоматически{% elif peer.permits.exists %}ожидается отзыв{% else %}вручную{% endif %}</summary>
-      <p class="muted">Разрешать TCP только с адреса хаба через AmneziaWG к портам всех текущих и новых приложений. Сверка при изменениях и каждые 180 минут. Ручные правила сохраняются.</p>
-      {% if peer.wan_guard %}
-        <p><strong>Внешний доступ · IPv4</strong></p>
-        {% if peer.wan_http_only %}
-          <small>Выбран запрет только HTTP со стороны провайдера. HTTPS может быть доступен по домену и внешнему IP.</small>
-        {% else %}
-          <small>Для этого туннеля выбран запрет HTTP и HTTPS. Прямой вход по домену может не работать.</small>
-        {% endif %}
-        {% if peer.firewall_enabled %}
-          <small>После смены IP или перезагрузки нажмите «Проверить сейчас». IPv6 проверьте отдельно.</small>
-        {% else %}
-          <small>Проверка WAN выключена. Уже созданные запреты остаются на роутере.</small>
-        {% endif %}
-      {% elif peer.firewall_enabled and peer.rci and not peer.deleting and not peer.wan_denies.exists %}
-        <p><strong>Внешний доступ · IPv4</strong></p>
-        <small>Панель пока не проверяет вход из интернета. Можно запретить HTTP со стороны провайдера, сохранив настройки HTTPS.</small>
-        <form method="post" action="{% url 'wg_action' router.pk 'guard-http' %}" onsubmit="return window.confirm('Запретить HTTP по внешнему IPv4? Проверьте запасной вход. Запрет останется на роутере при удалении клиента.')">
-          {% csrf_token %}
-          <button class="secondary" name="confirm" value="guard-http">Закрыть HTTP из интернета</button>
-        </form>
-      {% endif %}
-      <p role="status" data-rules-note{% if not peer.firewall_message %} hidden{% endif %}><span data-live="rules">{{ live.fields.rules }}</span><small data-live="rules_checked">{{ live.fields.rules_checked }}</small></p>
-      {% if peer.permits.exists %}
-        <details><summary>Списки под контролем панели</summary>
-          {% for rule in peer.permits.all %}<small>{{ rule.label }} · {{ rule.device }} · {{ rule.source }} → {{ rule.destination }}:{{ rule.port }}</small>{% endfor %}
-        </details>
-      {% endif %}
-      {% if peer.firewall_enabled %}
-        <form method="post" action="{% url 'wg_action' router.pk 'firewall-off' %}" onsubmit="return window.confirm('Отключить автоматизацию и отозвать разрешения панели?{% if peer.wan_guard %} Запреты WAN останутся на роутере.{% endif %}')">{% csrf_token %}
-          <button class="secondary" name="confirm" value="firewall-off">Отключить и отозвать правила</button>
-        </form>
-      {% elif peer.permits.exists %}
-        <p>Оставьте туннель и RCI включёнными до завершения отзыва.</p>
-      {% elif peer.rci.endpoint|slice:":8" == "https://" or peer.rci and peer.firewall_http %}
-        <form method="post" action="{% url 'wg_action' router.pk 'firewall-on' %}" onsubmit="return window.confirm('Разрешить панели изменять межсетевой экран этого роутера для всех добавленных приложений?{% if peer.wan_guard %} Панель также попытается закрыть {% if peer.wan_http_only %}только HTTP{% else %}HTTP и HTTPS{% endif %} по внешнему IPv4.{% endif %}')">{% csrf_token %}
-          <button class="secondary" name="confirm" value="firewall-on">Включить управление правилами</button>
-        </form>
-      {% else %}
-        <a class="client-manage" href="{% url 'wg_access' router.pk %}">Подключить управление</a>
-      {% endif %}
-    </details>
+    {% if not peer.handshake and not show_import %}<small>Импортируйте конфиг в AWG Manager с поддержкой AmneziaWG 2.0 или совместимый интерфейс роутера. Храните файл как пароль.</small>{% endif %}
+    {% if not peer.handshake and wg_network %}<small>Сеть {{ wg_network }} не должна пересекаться с другими сетями роутера.</small>{% endif %}
+  </details>
+  <details class="wg-tools" id="wg-tools"{% if wg_connection.firmware_update_available %} data-update{% endif %}{% if not peer.firewall_enabled and peer.permits.exists %} open{% endif %}>
+    <summary aria-label="Управление подключением" title="Управление подключением"><svg><use href="#i-more"/></svg></summary>
+    {% include "panel/wg_controls.html" %}
+  </details>
+</div>
