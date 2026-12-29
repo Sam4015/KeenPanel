@@ -182,3 +182,59 @@ class ClientInterfaceTests(TestCase):
         self.assertContains(page, "panel/app.css?v=wireguard-")
         self.assertContains(page, 'name="username"')
         self.assertContains(page, 'name="password"')
+
+    def test_fast_list_filters_count_clients_and_hide_empty_states(self):
+        router = self.owner.routers.create(name="Дом")
+        peer = self.provision(router, "create")
+        peer.handshake = peer.checked_at = timezone.now()
+        peer.save()
+        page = self.client.get("/clients/", secure=True)
+        self.assertContains(page, 'data-filter="online"')
+        for key in ("unknown", "offline", "updates"):
+            self.assertNotContains(page, f'data-filter="{key}"')
+        self.assertContains(page, "VPN онлайн")
+        self.assertEqual(page.context["clients"][0]["last_check"], peer.checked_at)
+        self.assertContains(page, f'href="/routers/{router.pk}/wg/access/"')
+        self.assertNotContains(page, 'value="reboot"')
+        self.assertNotContains(page, '>Карточка')
+
+        empty = self.owner.routers.create(name="Новый")
+        offline = self.owner.routers.create(name="Дача")
+        for i in range(2):
+            offline.connections.create(name=f"Маршрут {i}", endpoint=f"https://example{i}.org",
+                method="direct", status="offline", firmware_update_available=True, firmware_update_version="5.1.11")
+        page = self.client.get("/clients/", secure=True)
+        self.assertEqual(page.context["update_count"], 1)
+        self.assertEqual({key: count for key, _, count in page.context["status_filters"]},
+                         {"online": 1, "offline": 1, "unknown": 1})
+        self.assertContains(page, 'data-has-update', count=1)
+        self.assertContains(page, 'value="update"', count=2)
+        self.assertContains(page, 'value="reboot"', count=2)
+        self.assertContains(page, f'href="/routers/{empty.pk}/?edit=access"')
+        self.assertContains(page, 'data-modal="manage-', count=3)
+        self.assertNotContains(page, "Удалить клиента")
+
+    @patch("panel.urls.probe_firmware_update")
+    @patch("panel.urls.request_router_reboot", return_value=True)
+    def test_client_menu_links_and_confirmation(self, reboot, probe):
+        router = self.owner.routers.create(name="Офис")
+        c = router.connections.create(name="Офис", endpoint="https://office.example.org",
+            method="direct", status="online", device_model="Viva", firmware_update_available=True)
+        base = f"/routers/{router.pk}/"
+        path = base + f"connections/{c.pk}/"
+        page = self.client.get("/clients/", secure=True)
+        self.assertContains(page, f'href="{base}"', count=1)
+        self.assertContains(page, f'href="{base}?edit=client"')
+        self.assertContains(page, f'href="{path}"')
+        self.assertContains(page, f'action="{path}firmware/check/"')
+        self.assertContains(page, f'action="{path}reboot/"')
+        self.assertContains(page, "Связь прервётся на время перезапуска")
+        self.assertContains(page, 'data-client="Офис Viva"')
+        for action in ("update", "reboot"):
+            result = self.client.post(path + action + "/", {"return_to": "clients"}, secure=True)
+            self.assertRedirects(result, "/clients/", fetch_redirect_response=False)
+        probe.assert_not_called()
+        reboot.assert_not_called()
+        result = self.client.post(path + "reboot/", {"return_to": "clients", "confirm": "reboot"}, secure=True)
+        self.assertRedirects(result, "/clients/", fetch_redirect_response=False)
+        reboot.assert_called_once_with(c)

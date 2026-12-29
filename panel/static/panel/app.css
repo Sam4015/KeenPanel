@@ -106,7 +106,7 @@ svg { width:19px; height:19px; flex:none; fill:none; stroke:currentColor; stroke
 .breadcrumb { font-size:14px }
 .breadcrumb span,.breadcrumb a { color:var(--muted) }
 .shell { width:min(1130px,92%); margin:auto; padding:28px 0 60px }
-.mobile-nav,.column-label { display:none }
+.mobile-nav { display:none }
 .narrow,.app-editor { max-width:610px; margin:auto }
 .narrow>*+*,.app-editor>*+* { margin-top:var(--gap) }
 
@@ -352,25 +352,58 @@ h1:has(> .count) { display:flex; align-items:center; gap:10px }
 .search { position:relative; margin:0; width:min(320px,100%) }
 .search svg { position:absolute; top:13px; left:14px; color:var(--muted) }
 .search input[type=search] { margin:0; padding-left:42px }
+.client-filters { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 14px }
+.client-filters button { display:flex; align-items:center; gap:6px; padding:0 12px; min-height:36px; border:1px solid var(--line); background:var(--surface); color:var(--muted); font-size:12px; border-radius:24px }
+.client-filters i { width:7px; height:7px; border-radius:50%; background:var(--state) }
+.client-filters [aria-pressed=true] { border-color:currentColor; color:var(--blue); background:var(--soft) }
+.client-filters [data-filter=updates],.client-version { color:var(--purple) }
+.client-filters [data-filter=updates][aria-pressed=true] { background:var(--lilac) }
+.client-filters svg,.client-version svg { width:15px; height:15px }
 .client-table { padding:0 var(--pad) }
-.client-row,.table-head { display:grid; align-items:center; grid-template-columns:1.55fr .82fr .86fr 1.65fr 160px; gap:16px; padding:18px 0 }
+.client-row,.table-head { display:grid; align-items:center; grid-template-columns:1.28fr 1fr 1.77fr 84px; gap:12px; padding:15px 0 }
 .table-head { font-size:12px; font-weight:600; color:var(--muted) }
-.client-row { border-top:1px solid var(--line) }
-.client-row a.row { color:var(--text) }
+.table-head :last-child { text-align:center }
+.client-row { border-top:1px solid var(--line); font-variant-numeric:tabular-nums }
+.client-row a.row { color:var(--text); border-radius:12px }
 .client-row-avatar { background:var(--wash); color:var(--state); position:relative; border-radius:50% }
 .client-row-avatar:after { content:""; position:absolute; right:0; bottom:0; width:10px; height:10px; border:2px solid var(--surface); background:var(--state); border-radius:50% }
+.client-identity strong { font-size:16px }
+.client-identity small,.client-system small { margin:0 }
+.client-state { display:block; font-size:12px; color:var(--state) }
+.client-state time { color:var(--muted); font-weight:400; white-space:nowrap }
+.client-system { font-size:13px; font-weight:600 }
+.client-version { font-size:12px; white-space:nowrap; margin-left:3px }
 .quick-links,.row-actions { display:flex; align-items:center; flex-wrap:wrap; gap:6px }
-.quick-links:empty::after { content:"—"; color:var(--muted) }
-.client-panel-link { min-height:34px; font-size:12px; padding:7px 10px; text-align:left }
-.row-actions>.check { order:3 }
-.row-actions>.square { margin-left:auto }
+.quick-links:not(:has(> *))::after { content:"—"; color:var(--muted) }
+.quick-links form { max-width:100% }
+.client-panel-link { min-height:36px; gap:5px; font-size:12px; padding:7px 10px; text-align:left; border-radius:10px; overflow-wrap:anywhere }
+.client-panel-link .app-symbol { background:none; color:inherit; width:16px; height:16px }
+.client-panel-link:has(.symbol-awg) { background:var(--lilac); color:var(--purple) }
+.client-panel-link:has(.symbol-hydra) { background:var(--foam); color:var(--teal) }
+.row-actions { justify-content:flex-end; gap:0 }
+.row-actions .check button,.row-actions>.square { width:42px; min-height:42px }
+.row-actions .check svg { width:18px; height:18px }
+.client-options { margin-top:12px; background:var(--surface); border-radius:15px; padding:0 15px }
+.client-options h3 { margin:0; padding:14px 0 8px; border-top:1px solid var(--line) }
+.client-options .maintenance { margin:0; padding:10px 0 0 }
+.client-options .wg-actions { display:block; margin-top:10px }
+.client-options a,.client-options button { width:100%; min-height:48px; display:flex; align-items:center; justify-content:start; text-align:left; gap:10px; padding:9px 0; border-radius:0; font-size:14px; background:none; border-top:1px solid var(--line) }
+.client-options a:first-child { border:0 }
+.client-options svg { width:18px; height:18px }
+@media(hover:hover) {
+  .client-row a.row:hover strong { color:var(--blue) }
+  .client-options :is(a,button):hover,.client-filters button:hover { background:var(--tint) }
+}
+@media(pointer:coarse) {
+  .client-filters button,.client-panel-link { min-height:42px }
+}
 
 @media(max-width:1180px) {
   :root { --rail:212px; --pad:17px; --gap:14px }
   .sidebar { padding-inline:12px }
   .brand { font-size:17px }
   .shell { width:95% }
-  .client-row,.table-head { gap:10px; grid-template-columns:1.5fr .8fr .9fr 1.35fr 151px }
+  .client-row,.table-head { gap:10px; grid-template-columns:1.28fr 1fr 1.85fr 84px }
   .app-item { gap:7px }
 }
 @media(max-width:980px) {
@@ -384,6 +417,9 @@ h1:has(> .count) { display:flex; align-items:center; gap:10px }
   .shell { padding:18px 0 calc(92px + env(safe-area-inset-bottom)) }
   html { scroll-padding-bottom:85px }
 }
+@media(max-width:510px) {
+  .client-filters [data-filter=updates] span { display:none }
+}
 @media(max-width:780px) {
   :root { --gap:12px; --pad:16px }
   .shell { width:min(600px,100%); padding-inline:16px }
@@ -392,15 +428,16 @@ h1:has(> .count) { display:flex; align-items:center; gap:10px }
   .client-layout .net-wan { order:1 }
   .client-layout .net-lan { order:2 }
   .client-layout .net-activity { order:3 }
-  .client-table { display:grid; gap:var(--gap); padding:0; border:0; background:none }
-  .table-head,.quick-links:empty { display:none }
-  .client-row { background:var(--surface); padding:var(--pad); border-radius:18px; border:1px solid var(--line); grid-template-columns:1fr 1fr; gap:14px }
-  .client-row>div:first-child,.quick-links,.row-actions { grid-column:1/-1 }
-  .client-row>div:first-child { font-size:16px }
-  .column-label { display:block; margin:0 0 2px }
-  .row-actions { border-top:1px solid var(--line); padding-top:10px; margin-bottom:-5px }
-  .row-actions>.check { order:initial; margin:auto }
-  .row-actions>.square { margin:0; width:32px }
+  .table-head,.quick-links:not(:has(> *)) { display:none }
+  .client-table { border-radius:17px }
+  .client-row { grid-template-columns:1fr auto; gap:6px; padding:12px 0; border:0 }
+  .client-row:not([hidden]) ~ .client-row { border-top:1px solid var(--line) }
+  .client-row .row-actions { grid-row:1; grid-column:2 }
+  .client-identity { display:flex; align-items:center; flex-wrap:wrap; column-gap:9px }
+  .client-identity small { order:1; width:100% }
+  .client-system,.quick-links { grid-column:1/-1 }
+  .client-system { display:flex; align-items:center; flex-wrap:wrap; gap:3px 12px; font-size:12px }
+  .client-panel-link { padding-inline:9px }
   .summary-bar .primary { width:100% }
   .summary-bar { gap:12px }
   .chart-body { gap:6% }
@@ -432,13 +469,21 @@ h1:has(> .count) { display:flex; align-items:center; gap:10px }
   .app-item,.channel>summary { gap:6px }
   .app-item strong,.channel>summary strong,.network>summary strong { font-size:13px }
   .app-item .primary,.app-item .secondary { padding-inline:7px }
-  .app-item .primary svg,.app-item .secondary svg,.split .primary svg,.row-actions>.secondary svg { display:none }
+  .app-item .primary svg,.app-item .secondary svg,.split .primary svg { display:none }
   .split .primary { font-size:13px }
   .route-picker select { padding-left:8px; padding-right:24px }
   .check-row { gap:4px }
   .check-row small { max-width:45% }
   .state { font-size:10px }
-  .row-actions>.secondary { padding-inline:8px }
+  .client-row a.row { gap:7px }
+  .client-row-avatar { width:33px; height:33px }
+  .client-identity strong { font-size:15px }
+  .client-identity small,.client-state,.client-system small { font-size:11px }
+  .client-identity { column-gap:6px }
+  .client-system { column-gap:8px }
+  .client-filters { gap:4px }
+  .client-filters button { padding:0 8px; gap:4px }
+  .client-panel-link { padding-inline:7px }
   .topbar .badge { display:none }
   .chart-body { gap:12px }
   .chart-body li { gap:5px }

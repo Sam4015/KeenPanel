@@ -5,15 +5,14 @@
   <div class="wg-actions">
     {% if c.firmware_update_available %}
     <form method="post" action="{% url 'firmware_update' router.pk c.pk %}" onsubmit="return window.confirm('Установить найденное обновление KeeneticOS через «{{ c.name|escapejs }}»? Роутер автоматически перезагрузится и временно потеряет связь.')">
-      {% csrf_token %}<input type="hidden" name="return_to" value="{{ origin }}"><button class="secondary" name="confirm" value="update">Установить KeeneticOS {{ c.firmware_update_version|default:"обновление" }}</button>
+      {% csrf_token %}<input type="hidden" name="return_to" value="{{ origin }}"><button class="secondary" name="confirm" value="update">{% if origin == "clients" %}<svg><use href="#i-update"/></svg>{% endif %}Установить KeeneticOS {{ c.firmware_update_version|default:"обновление" }}</button>
     </form>
-    {% else %}
-    <form method="post" action="{% url 'firmware_check' router.pk c.pk %}">{% csrf_token %}<input type="hidden" name="return_to" value="{{ origin }}"><button class="secondary">Проверить {% if origin == "router" %}наличие обновлений{% else %}обновления{% endif %}</button></form>
     {% endif %}
-    {% if origin == "router" %}
+    {% if not c.firmware_update_available or origin == "clients" %}
+    <form method="post" action="{% url 'firmware_check' router.pk c.pk %}">{% csrf_token %}<input type="hidden" name="return_to" value="{{ origin }}"><button class="secondary">{% if origin == "clients" %}<svg><use href="#i-reload"/></svg>{% endif %}Проверить {% if origin == "router" %}наличие обновлений{% else %}обновления{% endif %}</button></form>
+    {% endif %}
     <form method="post" action="{% url 'router_reboot' router.pk c.pk %}" onsubmit="return window.confirm('Перезагрузить роутер через подключение «{{ c.name|escapejs }}»? Связь прервётся на время перезапуска.')">
-      {% csrf_token %}<button class="danger-text" name="confirm" value="reboot">Перезагрузить</button>
+      {% csrf_token %}<input type="hidden" name="return_to" value="{{ origin }}"><button class="danger-text" name="confirm" value="reboot">{% if origin == "clients" %}<svg><use href="#i-power"/></svg>{% endif %}Перезагрузить</button>
     </form>
-    {% endif %}
   </div>
 </div>

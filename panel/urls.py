@@ -197,11 +197,20 @@ def clients(request):
         client_panels.setdefault(panel.router_id, []).append(panel)
 
     clients = [client_summary(router, client_panels.get(router.pk, [])) for router in routers]
+    counts = Counter(item["status"] for item in clients)
     for item in clients:
+        peer = item["peer"]
+        checked = item["checked"]
+        if peer and (not checked or (item["status"] == "online" and checked.status != "online")):
+            checked = peer
+        item["last_check"] = checked.checked_at if checked else None
         if item["wg_connection"] and not item["router_app"]:
             item["router_app"] = wg_views.quick_router(item["peer"])
     return render(request, "panel/clients.html", {
         "inventory_revision": loaded_revision(routers),
+        "today": timezone.localdate().strftime("%Y%m%d"),
+        "status_filters": [(key, "Нет данных" if key == "unknown" else label, counts[key])
+                           for key, label in Connection.Status.choices],
         "clients": clients, "update_count": sum(bool(item["updates"]) for item in clients),
     })
 
@@ -781,7 +790,8 @@ def firmware_update(request, pk, connection_pk):
         router_id=pk,
         router__owner=request.user,
     )
-    if connection.wg_peer_id and request.POST.get("confirm") != "update":
+    from_clients = request.POST.get("return_to") == "clients"
+    if (connection.wg_peer_id or from_clients) and request.POST.get("confirm") != "update":
         messages.error(request, "Подтвердите установку обновления.")
         return _firmware_redirect(request, pk)
     if not connection.firmware_update_available:
@@ -824,14 +834,15 @@ def router_reboot(request, pk, connection_pk):
         router_id=pk,
         router__owner=request.user,
     )
-    if connection.wg_peer_id and request.POST.get("confirm") != "reboot":
+    from_clients = request.POST.get("return_to") == "clients"
+    if (connection.wg_peer_id or from_clients) and request.POST.get("confirm") != "reboot":
         messages.error(request, "Подтвердите перезагрузку.")
-        return redirect("router", pk=pk)
+        return redirect("clients") if from_clients else redirect("router", pk=pk)
     if request_router_reboot(connection):
         messages.success(request, f"Команда перезагрузки передана через подключение «{connection.name}».")
     else:
         messages.error(request, f"Не удалось передать команду перезагрузки через подключение «{connection.name}».")
-    return redirect("router", pk=pk)
+    return redirect("clients") if from_clients else redirect("router", pk=pk)
 
 
 @must_rotate

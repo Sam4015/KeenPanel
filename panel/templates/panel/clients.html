@@ -6,54 +6,64 @@
   <h1>Клиенты <span class="count">{{ clients|length }}</span></h1>
   {% if clients %}<label class="search"><svg><use href="#i-search"/></svg><input type="search" aria-label="Поиск клиентов" placeholder="Имя или модель" data-search></label>{% endif %}
 </header>
-{% if update_count %}<p class="update">Доступно обновление KeeneticOS · {{ update_count }}</p>{% endif %}
 {% if clients %}
+<div class="client-filters" role="group" aria-label="Фильтр клиентов" hidden>
+  <button type="button" data-filter="all" aria-pressed="true">Все</button>
+  {% for key,label,count in status_filters %}
+    {% if count %}<button type="button" data-filter="{{ key }}" class="{{ key }}" aria-pressed="false"><i></i>{{ label }} {{ count }}</button>{% endif %}
+  {% endfor %}
+  {% if update_count %}
+    <button type="button" data-filter="updates" aria-pressed="false" aria-label="Доступно обновление KeeneticOS · {{ update_count }}">
+      <svg><use href="#i-update"/></svg><span>Обновления</span>{{ update_count }}
+    </button>
+  {% endif %}
+</div>
 <div role="table" class="client-table" aria-label="Клиенты">
   <div class="table-head" role="row">
-    <span role="columnheader">Клиент</span><span role="columnheader">Версия ОС</span><span role="columnheader">Время работы</span><span role="columnheader">Быстрый доступ</span><span role="columnheader">Управление</span>
+    <span role="columnheader">Клиент</span><span role="columnheader">Система</span><span role="columnheader">Приложения</span><span role="columnheader">Действия</span>
   </div>
   {% for item in clients %}
   {% with router=item.router %}
-  <article class="client-row" role="row" data-client="{{ router.name }} {{ item.device_model }}">
+  <article class="client-row" role="row" data-client="{{ router.name }} {{ item.device_model }}" data-status="{{ item.status }}"{% if item.updates %} data-has-update{% endif %}>
     <div role="cell">
-      <a class="row" href="{% url 'router' router.pk %}">
-        <span class="client-row-avatar {{ item.status }}" aria-label="{{ item.status_label }}">{{ router.name|first|upper }}</span>
-        <span><strong>{{ router.name }}</strong><small>{{ item.device_model|default:item.status_label }}</small></span>
+      <a class="row" href="{% url 'router' router.pk %}" title="Диагностика и управление · {{ router.name }}">
+        <span class="client-row-avatar {{ item.status }}" aria-hidden="true">{{ router.name|first|upper }}</span>
+        <span class="client-identity">
+          <strong>{{ router.name }}</strong>
+          {% if item.device_model %}<small>{{ item.device_model }}</small>{% endif %}
+          <span class="client-state {{ item.status }}">
+            {% if item.status == 'unknown' %}Нет данных{% else %}{{ item.status_label }}{% endif %}
+            {% if item.last_check %}
+              <time datetime="{{ item.last_check|date:'c' }}" title="Последняя проверка · {{ item.last_check|date:'d.m.Y H:i' }}">· {% if item.last_check|date:'Ymd' != today %}{{ item.last_check|date:"d.m" }} {% endif %}{{ item.last_check|date:"H:i" }}</time>
+            {% endif %}
+          </span>
+        </span>
       </a>
       {% if item.partial %}<small class="warning">Часть подключений недоступна</small>{% endif %}
     </div>
-    <div role="cell"><small class="column-label">Версия ОС</small>{{ item.firmware.firmware|default:"—" }}
-      {% if item.updates %}<small class="update">Есть обновление</small>{% elif item.firmware and not item.firmware.firmware_current %}<small>Последняя известная</small>{% endif %}
+    <div role="cell" class="client-system">
+      <span title="Версия ОС">{% if item.firmware and not item.firmware.firmware_current %}ОС при проверке{% else %}ОС{% endif %} {{ item.firmware.firmware|default:"—" }}
+        {% if item.updates %}<span class="client-version" title="Есть обновление"><svg><use href="#i-update"/></svg>{{ item.updates.0.firmware_update_version|default:"Обновление" }}</span>{% endif %}
+      </span>
+      <small title="Время работы">{% if item.uptime %}{% if item.uptime.status == 'online' %}В работе{% else %}Работал{% endif %} {{ item.uptime.uptime_display }}{% else %}Время работы —{% endif %}</small>
     </div>
-    <div role="cell"><small class="column-label">Время работы</small>{{ item.uptime.uptime_display|default:"—" }}</div>
     <div role="cell" class="quick-links">
       {% if item.router_app %}{% include "panel/wg_login.html" with app=item.router_app compact=True %}{% endif %}
       {% for app in item.apps %}{% include "panel/wg_login.html" with compact=True %}{% endfor %}
       {% for link in item.panels %}
-        <a class="client-panel-link" target="_blank" rel="noopener noreferrer" href="https://{{ link.domain }}/">{{ link.name|default:link.domain }}</a>
+        <a class="client-panel-link" target="_blank" rel="noopener noreferrer" href="https://{{ link.domain }}/"><svg><use href="{% if link.kind == 'router' %}#i-router{% else %}#i-globe{% endif %}"/></svg>{{ link.name|default:link.domain }}</a>
       {% endfor %}
-      {% if not item.router_links %}{% for route in item.routes %}{% if route.url %}<a class="client-panel-link" target="_blank" rel="noopener noreferrer" href="{{ route.url }}">Keenetic · {{ route.label }}</a>{% endif %}{% endfor %}{% endif %}
+      {% if not item.router_links %}{% for route in item.routes %}{% if route.url %}<a class="client-panel-link" target="_blank" rel="noopener noreferrer" href="{{ route.url }}"><svg><use href="#i-router"/></svg>Keenetic · {{ route.label }}</a>{% endif %}{% endfor %}{% endif %}
     </div>
     <div role="cell" class="row-actions">
-      <a class="secondary" aria-label="Диагностика и управление · {{ router.name }}" href="{% url 'router' router.pk %}">Карточка <svg><use href="#i-right"/></svg></a>
       {% include "panel/check.html" with origin="clients" connections=item.connections peer=item.peer wg_connection=item.wg_connection %}
-      {% if item.connections or item.panels %}
-      <button class="square" type="button" aria-label="Обслуживание {{ router.name }}" data-modal="manage-{{ router.pk }}"><svg><use href="#i-more"/></svg></button>
-      <dialog id="manage-{{ router.pk }}" aria-label="Обслуживание">
-        <div class="between"><h2>{{ router.name }}</h2><button class="square" aria-label="Закрыть" data-dismiss>×</button></div>
-        {% for c in item.connections %}
-          <h3>{% if c.wg_peer_id %}AmneziaWG · {% endif %}{{ c.name }}</h3>
-          <small>{{ c.get_status_display }} · {{ c.uptime_display }}</small>
-          {% include "panel/maintenance.html" with origin="clients" %}
-        {% endfor %}
-        {% for link in item.panels %}<div class="between"><span>{{ link.name|default:link.domain }}</span><a href="{% url 'panel_access_edit' router.pk link.pk %}">Изменить</a></div>{% endfor %}
-      </dialog>
-      {% endif %}
+      <button class="square" type="button" aria-label="Обслуживание {{ router.name }}" aria-haspopup="dialog" data-modal="manage-{{ router.pk }}"><svg><use href="#i-more"/></svg></button>
+      {% include "panel/client_actions.html" %}
     </div>
   </article>
   {% endwith %}
   {% endfor %}
 </div>
-<p class="empty-state" data-no-results hidden>Клиентов с таким именем или моделью нет.</p>
+<p class="empty-state" role="status" data-no-results hidden>По вашему запросу клиентов не найдено.</p>
 {% else %}<div class="empty-state"><h2>Клиентов пока нет</h2><p>Выберите «Добавить объект» в меню.</p></div>{% endif %}
 {% endblock %}

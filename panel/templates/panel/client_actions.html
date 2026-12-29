@@ -1,0 +1,22 @@
+<dialog id="manage-{{ router.pk }}" class="client-actions" aria-labelledby="manage-title-{{ router.pk }}">
+  <div class="client-dialog-head">
+    <h2 id="manage-title-{{ router.pk }}">{{ router.name }}</h2>
+    <button class="dialog-close" type="button" aria-label="Закрыть" data-dismiss autofocus>×</button>
+  </div>
+  <div class="client-options">
+    <a href="{% url 'router' router.pk %}?edit=client"><svg><use href="#i-edit"/></svg>Изменить имя и настройки</a>
+    {% if item.peer and not item.wg_connection %}
+      <a href="{% url 'wg_access' router.pk %}"><svg><use href="#i-lock"/></svg>Настроить доступ к роутеру</a>
+    {% elif not item.connections %}
+      <a href="{% url 'router' router.pk %}?edit=access"><svg><use href="#i-lock"/></svg>Настроить доступ к роутеру</a>
+    {% endif %}
+    {% for c in item.connections %}
+      {% if item.connections|length > 1 or item.peer and not item.wg_connection %}<h3>{% if c.wg_peer_id %}AmneziaWG · {% endif %}{{ c.name }}</h3>{% endif %}
+      <a href="{% if c.wg_peer_id %}{% url 'wg_access' router.pk %}{% else %}{% url 'connection_edit' router.pk c.pk %}{% endif %}"><svg><use href="#i-lock"/></svg>Настроить доступ к роутеру</a>
+      {% include "panel/maintenance.html" with origin="clients" %}
+    {% endfor %}
+    {% for link in item.panels %}
+      <a href="{% url 'panel_access_edit' router.pk link.pk %}"><svg><use href="#i-globe"/></svg>Изменить · {{ link.name|default:link.domain }}</a>
+    {% endfor %}
+  </div>
+</dialog>

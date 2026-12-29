@@ -363,7 +363,10 @@ async function refreshContent(response = null) {
     const focused = search && document.activeElement === search;
     const y = scrollY;
     const position = focused ? [search.selectionStart, search.selectionEnd] : null;
-    if (search && nextSearch) nextSearch.value = search.value;
+    if (search && nextSearch) {
+      nextSearch.value = search.value;
+      nextSearch.dataset.activeFilter = search.dataset.activeFilter || "all";
+    }
     // Retain expanded sections when their identity survives the refresh.
     const key = node => {
       if (node.id) return "id:" + node.id;
@@ -386,7 +389,6 @@ async function refreshContent(response = null) {
     bindFields(content);
     bindContent(content, lifetime.signal);
     document.dispatchEvent(new Event("keen:content"));
-    if (nextSearch?.value) nextSearch.dispatchEvent(new Event("input"));
     if (focused && nextSearch) {
       nextSearch.focus({preventScroll:true});
       nextSearch.setSelectionRange(...position);
@@ -466,12 +468,35 @@ function bindInventory(signal) {
     button.textContent = "Удаляем…";
   });
 
-  document.querySelector("[data-search]")?.addEventListener("input", event => {
-    const term = event.target.value.trim().toLowerCase();
-    const rows = document.querySelectorAll("[data-client]");
-    for (const row of rows) row.hidden = !row.dataset.client.toLowerCase().includes(term);
-    document.querySelector("[data-no-results]").hidden = !!document.querySelector("[data-client]:not([hidden])");
-  });
+  const search = document.querySelector("[data-search]");
+  if (search) {
+    const filters = document.querySelector(".client-filters");
+    const buttons = [...filters.querySelectorAll("[data-filter]")];
+    const table = document.querySelector(".client-table");
+    const rows = table.querySelectorAll("[data-client]");
+    function applyFilter() {
+      const term = search.value.trim().toLowerCase();
+      const filter = search.dataset.activeFilter;
+      let any = false;
+      for (const row of rows) {
+        const match = filter === "all" || row.dataset.status === filter ||
+          (filter === "updates" && row.hasAttribute("data-has-update"));
+        row.hidden = !match || !row.dataset.client.toLowerCase().includes(term);
+        if (!row.hidden) any = true;
+      }
+      table.hidden = !any;
+      document.querySelector("[data-no-results]").hidden = any;
+    }
+    function selectFilter(button) {
+      search.dataset.activeFilter = button.dataset.filter;
+      for (const option of buttons) option.setAttribute("aria-pressed", String(button === option));
+      applyFilter();
+    }
+    for (const button of buttons) button.addEventListener("click", () => selectFilter(button));
+    search.addEventListener("input", applyFilter);
+    selectFilter(buttons.find(b => b.dataset.filter === search.dataset.activeFilter) || buttons[0]);
+    filters.hidden = false;
+  }
 
   document.querySelector("[data-open-updates]")?.addEventListener("click", () => {
     document.querySelectorAll("[data-update]").forEach(details => { details.open = true; });
@@ -549,9 +574,10 @@ function bindRouter(signal) {
   const editClient = document.querySelector("[data-open-router-rename-dialog]");
   const clientSettings = document.getElementById("client-rename-dialog");
   editClient?.addEventListener("click", () => clientSettings.showModal());
-  if (editClient?.hasAttribute("data-auto-edit")) {
-    clientSettings.showModal();
-    const url = new URL(location.href);
+  const url = new URL(location.href);
+  if (editClient && (editClient.hasAttribute("data-auto-edit") || url.searchParams.get("edit") === "access")) {
+    const target = url.searchParams.get("edit") === "access" ? document.getElementById("add-channel") : clientSettings;
+    target.showModal();
     url.searchParams.delete("edit");
     history.replaceState(null, "", url);
   }
