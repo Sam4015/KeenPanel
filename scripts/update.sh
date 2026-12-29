@@ -189,12 +189,10 @@ for path in "$TMP_DIR/source/manage.py" "$TMP_DIR/source/requirements.txt" "$TMP
     }
 done
 
-# Single-use panel-only release on the existing hub.
+# Read-only post-release check. Do not install or restart anything.
 if [[ "$SOURCE_REF" != main ]]; then
-    [[ "$SOURCE_REF" != main && -e /etc/keen-wg/panel.env ]] && systemctl is-active --quiet keen-wg.service || exit 1
-    mkdir -p "$BACKUP_ROOT"
-    BACKUP_DIR="$(mktemp -d "$BACKUP_ROOT/before-0b1b128-XXXXXXXX")"
-    /usr/bin/python3 -I "$TMP_DIR/source/scripts/once-0b1b128.py" "$APP_DIR" "$ENV_FILE" "$BACKUP_DIR"
+    [[ -e /etc/keen-wg/panel.env ]] && systemctl is-active --quiet keen-wg.service || exit 1
+    /usr/bin/python3 -I "$TMP_DIR/source/scripts/once-0b1b128.py" "$APP_DIR"
     exit 0
 fi
 
