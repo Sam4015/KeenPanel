@@ -228,8 +228,10 @@ cp -a "$ENV_FILE" "$BACKUP_DIR/"
 BACKUP_READY=1
 UPDATE_STARTED=1
 
+# Keep the existing application directory accessible to its service account.
+# The private staging directory itself is mode 0700.
 tar -C "$TMP_DIR/source" --exclude='.git' --exclude='.venv' \
-    --exclude='staticfiles' --exclude='*.sqlite3*' -cf - . | tar -C "$APP_DIR" -xf -
+    --exclude='staticfiles' --exclude='*.sqlite3*' -cf - . | tar --no-overwrite-dir -C "$APP_DIR" -xf -
 chown -R root:root "$APP_DIR"
 
 # Dependencies must be readable by the unprivileged service, backups stay private.
