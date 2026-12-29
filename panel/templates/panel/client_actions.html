@@ -4,7 +4,7 @@
     <button class="dialog-close" type="button" aria-label="Закрыть" data-dismiss autofocus>×</button>
   </div>
   <div class="client-options">
-    <a href="{% url 'router' router.pk %}?edit=client"><svg><use href="#i-edit"/></svg>Изменить имя и настройки</a>
+    <a href="{% url 'router' router.pk %}?edit=client"><svg><use href="#i-edit"/></svg>Настройки клиента</a>
     {% if item.peer and not item.wg_connection %}
       <a href="{% url 'wg_access' router.pk %}"><svg><use href="#i-lock"/></svg>Настроить доступ к роутеру</a>
     {% elif not item.connections %}
@@ -12,7 +12,9 @@
     {% endif %}
     {% for c in item.connections %}
       {% if item.connections|length > 1 or item.peer and not item.wg_connection %}<h3>{% if c.wg_peer_id %}AmneziaWG · {% endif %}{{ c.name }}</h3>{% endif %}
-      <a href="{% if c.wg_peer_id %}{% url 'wg_access' router.pk %}{% else %}{% url 'connection_edit' router.pk c.pk %}{% endif %}"><svg><use href="#i-lock"/></svg>Настроить доступ к роутеру</a>
+      {% if not c.wg_peer_id %}
+        <a href="{% url 'connection_edit' router.pk c.pk %}"><svg><use href="#i-lock"/></svg>Изменить подключение</a>
+      {% endif %}
       {% include "panel/maintenance.html" with origin="clients" %}
     {% endfor %}
     {% for link in item.panels %}

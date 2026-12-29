@@ -14,6 +14,7 @@ from .models import LocalApp, ProxyGrant, Router, User, WireGuardLease, WireGuar
 from .test_wireguard import CONFIG, KEY
 from .wg_auth import LoginError, credentials
 from .wg_proxy import AUTH, ENTRY, application, probe
+from .wg_transport import app_target
 
 PASSWORD = "private+&= password Ф"
 
@@ -162,7 +163,6 @@ class AppLoginTests(TransactionTestCase):
     @override_settings(WG_LAN_SLOTS=2)
     def test_peer_home_address_and_preset_specific_login(self):
         from .management.commands.check_status import normalize_interfaces
-        from .wg_transport import app_target
         from .wireguard import application_lan
         home = "172.20.44.254"
         rci = self.router.connections.create(wg_peer=self.peer, name="Office", method="vpn",
@@ -386,6 +386,8 @@ class AppLoginTests(TransactionTestCase):
         self.assertEqual(self.client.post(url, dict(data, name="Other", scheme="https", lan_ip="",
                                                        router_password=form.consent), secure=True).status_code, 302)
         tunnel = self.peer.apps.get(lan_ip="")
+        self.assertEqual(app_target(app), "http://192.168.3.1:8088")
+        self.assertEqual(app_target(tunnel), f"https://{self.peer.ip}:8088")
         page = self.client.get(f"{self.path}{tunnel.pk}/", secure=True)
         saved = page.context["form"]
         self.assertEqual((saved["scheme"].value(), saved["lan_ip"].value()), ("https", ""))

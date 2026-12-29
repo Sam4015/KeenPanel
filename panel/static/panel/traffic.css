@@ -14,7 +14,7 @@
 .router-interfaces .diagnostic-interface { margin:0 }
 .router-interfaces .diagnostic-interface-summary { gap:0; align-items:stretch; padding:0 }
 .router-interfaces .diagnostic-interface-summary:has([aria-expanded=true]) { background:var(--tint) }
-@media (hover:hover) { .diagnostic-interface-summary:hover { background:var(--bg) } }
+@media (hover:hover) { .diagnostic-interface-summary:hover .diagnostic-interface-name { color:var(--blue) } }
 .router-interfaces .interface-drag-handle { width:32px; flex:none; text-align:center; font-weight:400 }
 .traffic-row { font-size:14px; font-weight:500; line-height:1.4 }
 .traffic-row svg { width:16px; height:16px; color:var(--muted); transform:rotate(90deg) }

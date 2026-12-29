@@ -32,9 +32,11 @@
           <strong>{{ router.name }}</strong>
           {% if item.device_model %}<small>{{ item.device_model }}</small>{% endif %}
           <span class="client-state {{ item.status }}">
-            {% if item.status == 'unknown' %}Нет данных{% else %}{{ item.status_label }}{% endif %}
+            <span{% if item.status == 'online' and item.status_label == item.status.label and not item.partial %} class="online-label"{% endif %}>
+              {% if item.status == 'unknown' %}Нет данных{% else %}{{ item.status_label }}{% endif %}{% if item.last_check %} ·{% endif %}
+            </span>
             {% if item.last_check %}
-              <time datetime="{{ item.last_check|date:'c' }}" title="Последняя проверка · {{ item.last_check|date:'d.m.Y H:i' }}">· {% if item.last_check|date:'Ymd' != today %}{{ item.last_check|date:"d.m" }} {% endif %}{{ item.last_check|date:"H:i" }}</time>
+              <time datetime="{{ item.last_check|date:'c' }}" title="Последняя проверка · {{ item.last_check|date:'d.m.Y H:i' }}">{% if item.last_check|date:'Ymd' != today %}{{ item.last_check|date:"d.m" }} {% endif %}{{ item.last_check|date:"H:i" }}</time>
             {% endif %}
           </span>
         </span>

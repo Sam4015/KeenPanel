@@ -214,6 +214,20 @@ class ClientInterfaceTests(TestCase):
         self.assertContains(page, 'data-modal="manage-', count=3)
         self.assertNotContains(page, "Удалить клиента")
 
+    def test_configured_tunnel_has_one_settings_link(self):
+        router = self.owner.routers.create(name="Дом")
+        peer = self.provision(router, "create")
+        router.connections.create(name="Дом", method="vpn", wg_peer=peer,
+                                  endpoint="https://router.example.org", status="online")
+        base = f"/routers/{router.pk}/"
+        page = self.client.get("/clients/", secure=True)
+        self.assertContains(page, f'href="{base}?edit=client"', count=1)
+        self.assertNotContains(page, f'href="{base}wg/access/"')
+        self.assertContains(page, 'class="online-label"')
+        self.assertContains(page, 'class="check-label">Проверить</span>')
+        self.assertContains(page, 'aria-label="Проверить сейчас · Дом"')
+        self.assertContains(page, 'value="reboot"')
+
     @patch("panel.urls.probe_firmware_update")
     @patch("panel.urls.request_router_reboot", return_value=True)
     def test_client_menu_links_and_confirmation(self, reboot, probe):
