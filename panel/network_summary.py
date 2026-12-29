@@ -223,8 +223,6 @@ def dashboard(c):
     key = wan_key(items)
     end = samples[-1].stamp if samples else now
     result = {"source": c.name}
-    if c.diagnostics_at and (c.cpu_load is not None or c.memory_percent is not None):
-        result["load"] = {"cpu": c.cpu_load, "memory": c.memory_percent, "at": c.diagnostics_at}
     if end <= now - DAY:
         return result
     bins = wan_history(c, key, end) if key else [None] * 8
@@ -244,7 +242,6 @@ def dashboard(c):
         if sample and sample.hosts is not None:
             online = sum(h["online"] is True for h in sample.hosts.values())
         points.append(dict(time=date(t), checked=date(sample.stamp) if sample else None,
-                           cpu=sample.cpu if sample else None, memory=sample.memory if sample else None,
                            usage=volume(row[0]+row[1]) if row else None,
                            amount=row[0]+row[1] if row else None, online=online,
                            partial=row and row[2] < STEP))
@@ -253,6 +250,5 @@ def dashboard(c):
         for p in points:
             if p[field] is not None:
                 p[field + "_height"] = max(1, round(p[field]*100/peak)) if p[field] else 0
-    result["has_load"] = any(p["cpu"] is not None or p["memory"] is not None for p in points)
     result["points"] = points
     return result

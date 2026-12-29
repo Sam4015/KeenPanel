@@ -151,12 +151,6 @@ details[open]>.net-head>svg { transform:rotate(90deg) }
   .net-slots button { font-size:10px }
   .net-bytes,.net-line b { font-size:12px }
 }
-.net-load { container:local / inline-size; margin:-5px 0 12px }
-.net-load summary { display:flex; gap:20px; padding:6px 0; list-style:none }
-.net-load summary>span { flex:1 }
-.net-load .net-line { gap:3px; flex-wrap:nowrap }
-.net-load .net-track { display:block }
-.net-load .ram i { background:var(--teal) }
 .channel > .net-head { display:grid; grid-template-columns:auto 1fr auto auto }
 .channel > .net-head > svg { grid-area:1/-2 }
 .tunnel-strip { display:flex; gap:2px; margin-bottom:5px }

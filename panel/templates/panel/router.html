@@ -1,7 +1,7 @@
 {% extends "panel/base.html" %}
 {% load static %}
 {% block styles %}
-  <link rel="stylesheet" href="{% static 'panel/traffic.css' %}?v=3">
+  <link rel="stylesheet" href="{% static 'panel/traffic.css' %}?v=4">
   <script src="{% static 'panel/traffic.js' %}?v=6" defer></script>
 {% endblock %}
 {% block title %}{{ client_title }}{% endblock %}
@@ -24,9 +24,6 @@
         <div><small>KeeneticOS</small><strong>{{ firmware.firmware|default:"—" }}</strong>{% if firmware and not firmware.firmware_current %}<small>Последняя известная · {{ firmware.firmware_at|date:"d.m H:i" }}</small>{% endif %}</div>
         <div><small>Без перезагрузки</small><strong>{{ uptime.uptime_display|default:"—" }}</strong>{% if uptime and uptime.status != "online" %}<small>{{ uptime.diagnostics_at|date:"d.m H:i" }}</small>{% endif %}</div>
       </div>
-      {% endif %}
-      {% if network_summary.load %}
-        {% include "panel/load_history.html" with stats=network_summary load=network_summary.load only %}
       {% endif %}
       {% if updates %}<a class="update" href="#channels" data-open-updates>Доступно обновление KeeneticOS ↓</a>{% endif %}
       {% if show_import %}

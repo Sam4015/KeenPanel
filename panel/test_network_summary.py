@@ -59,6 +59,14 @@ class NetworkTests(TestCase):
             exchange.assert_not_called()
         self.assertFalse(TrafficWatch.objects.exists())
 
+    def test_card_keeps_network_activity_without_load_gauges_or_history(self):
+        net.save_snapshot(self.c, self.now, net.normalize([HOST], []))
+        page = self.client.get(self.path, secure=True)
+        for label in ("Процессор", "Память", "Нагрузка за сутки", "router-load"):
+            self.assertNotContains(page, label)
+        for label in ("Без перезагрузки", "Сетевые интерфейсы", "Локальная сеть", "Активность за сутки"):
+            self.assertContains(page, label)
+
     def test_bounded_batches_when_host_commands_cross_boundary(self):
         self.c.interfaces_data = normalize_interfaces([dict(UPLINK, name=f"ISP{i}") for i in range(63)])
         opener = Mock()
