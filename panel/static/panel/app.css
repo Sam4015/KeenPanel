@@ -193,6 +193,7 @@ details[open]>summary>svg:last-child { transform:rotate(90deg) }
 dialog { width:min(460px,94%); max-width:none; max-height:92dvh; padding:var(--pad); border-radius:22px; background:var(--bg); color:var(--text); border:1px solid var(--edge); box-shadow:0 12px 60px #102e5622; overscroll-behavior:contain }
 dialog::backdrop { background:#081d3894 }
 dialog h2 { font-size:23px }
+#client-rename-title:focus { outline:none }
 dialog h3 { margin:16px 0 6px }
 dialog .form-card { margin:14px 0 }
 .client-dialog-actions { margin-top:16px; justify-content:flex-end }
@@ -614,6 +615,10 @@ form.check[aria-busy=true] button { color:var(--blue) }
   /* Keep long pages underneath the fixed bar throughout the transition. */
   .mobile-nav { view-transition-name:mobile-bar }
   .mobile-nav [aria-current] .nav-marker { view-transition-name:selection }
+  /* Fade the two complete modal views together, including their dimmed backgrounds. */
+  :root:has(.client-actions[open], dialog[data-auto-edit][open]) :is(.shell, .mobile-nav, .mobile-nav .nav-marker) {
+    view-transition-name:none;
+  }
   ::view-transition-group(mobile-bar) { z-index:1 }
   ::view-transition-group(selection) { z-index:2 }
   ::view-transition-group(*) { animation-duration:205ms; animation-timing-function:var(--ease-out) }
@@ -659,6 +664,7 @@ form.check[aria-busy=true] button { color:var(--blue) }
     dialog[open],dialog[open]::backdrop { opacity:0 }
     dialog[open] { translate:0 12px }
   }
+  dialog[data-auto-edit][open],dialog[data-auto-edit][open]::backdrop { transition:none }
   #events { --lift:32px }
   #events:not([open]) { translate:0 var(--lift) }
   #events[open] { transition-duration:180ms,205ms,205ms,205ms }

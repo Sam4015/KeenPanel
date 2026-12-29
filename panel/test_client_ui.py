@@ -214,6 +214,20 @@ class ClientInterfaceTests(TestCase):
         self.assertContains(page, 'data-modal="manage-', count=3)
         self.assertNotContains(page, "Удалить клиента")
 
+    def test_router_dialog_navigation_prepares_only_the_requested_dialog_before_paint(self):
+        router = self.owner.routers.create(name="Офис")
+        path = f"/routers/{router.pk}/"
+        for edit, target in (("client", "client-rename-dialog"), ("access", "add-channel")):
+            with self.subTest(edit=edit):
+                page = self.client.get(path, {"edit": edit}, secure=True)
+                self.assertContains(page, 'href="#initial-client-dialog" blocking="render"')
+                self.assertContains(page, ' data-auto-edit', count=1)
+                html = page.content.decode()
+                self.assertLess(html.index(f'id="{target}" data-auto-edit'), html.index('id="initial-client-dialog"'))
+        page = self.client.get(path, secure=True)
+        self.assertNotContains(page, 'initial-client-dialog')
+        self.assertNotContains(page, ' data-auto-edit')
+
     def test_configured_tunnel_has_one_settings_link(self):
         router = self.owner.routers.create(name="Дом")
         peer = self.provision(router, "create")

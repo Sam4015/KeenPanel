@@ -1,5 +1,5 @@
-<dialog class="client-rename-dialog" id="client-rename-dialog" aria-labelledby="client-rename-title">
-  <div class="client-dialog-head"><h2 id="client-rename-title">Изменить клиента</h2><button class="dialog-close" type="button" aria-label="Закрыть окно" data-dismiss autofocus>×</button></div>
+<dialog class="client-rename-dialog" id="client-rename-dialog"{% if request.GET.edit == "client" %} data-auto-edit{% endif %} aria-labelledby="client-rename-title">
+  <div class="client-dialog-head"><h2 id="client-rename-title" tabindex="-1" autofocus>Изменить клиента</h2><button class="dialog-close" type="button" aria-label="Закрыть окно" data-dismiss>×</button></div>
   <form method="post" action="{% url 'router_rename' router.pk %}" class="client-rename-form">{% csrf_token %}
     <label for="client-name-input">Название клиента</label>
     <div class="row"><input id="client-name-input" name="name" type="text" value="{{ client_title }}" maxlength="100" required autocomplete="off">

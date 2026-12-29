@@ -574,13 +574,6 @@ function bindRouter(signal) {
   const editClient = document.querySelector("[data-open-router-rename-dialog]");
   const clientSettings = document.getElementById("client-rename-dialog");
   editClient?.addEventListener("click", () => clientSettings.showModal());
-  const url = new URL(location.href);
-  if (editClient && (editClient.hasAttribute("data-auto-edit") || url.searchParams.get("edit") === "access")) {
-    const target = url.searchParams.get("edit") === "access" ? document.getElementById("add-channel") : clientSettings;
-    target.showModal();
-    url.searchParams.delete("edit");
-    history.replaceState(null, "", url);
-  }
   document.querySelector("[data-open-firewall]")?.addEventListener("click", () => {
     clientSettings.close();
     openFirewall();

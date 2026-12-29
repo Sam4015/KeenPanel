@@ -1,6 +1,9 @@
 {% extends "panel/base.html" %}
 {% load static %}
 {% block styles %}
+  {% if request.GET.edit == "client" or request.GET.edit == "access" %}
+    <link rel="expect" href="#initial-client-dialog" blocking="render">
+  {% endif %}
   <link rel="stylesheet" href="{% static 'panel/traffic.css' %}?v=8">
   <script src="{% static 'panel/traffic.js' %}?v=7" defer></script>
 {% endblock %}
@@ -10,7 +13,7 @@
 <div class="client-page" data-router-card {% if peer %}data-access-revision="{{ live.revision }}" {% endif %}{% if wg_connection %}data-await-access="{{ wg_connection.pk }}" data-access-state="{{ wg_connection.status }}" data-tunnel-state="{{ live.tunnel }}" {% endif %}data-app-status-url="{% url 'wg_app_statuses' router.pk %}">
   <div class="between back-row">
     <a class="back-link" href="{% url 'clients' %}"><svg><use href="#i-back"/></svg>Клиенты</a>
-    <button class="square" type="button" data-open-router-rename-dialog aria-label="Изменить название и настройки клиента" aria-haspopup="dialog"{% if request.GET.edit == "client" %} data-auto-edit{% endif %}><svg><use href="#i-edit"/></svg></button>
+    <button class="square" type="button" data-open-router-rename-dialog aria-label="Изменить название и настройки клиента" aria-haspopup="dialog"><svg><use href="#i-edit"/></svg></button>
   </div>
   <div class="client-layout">
     <div class="client-column">
@@ -134,7 +137,7 @@
     {% include "panel/app_launcher.html" %}
     <section class="card channels{% if single_tunnel %} single-tunnel{% endif %}" id="channels" aria-label="Диагностика подключений">
       {% if not single_tunnel %}<div class="section-title"><h2>Подключения</h2><button class="text-btn" data-modal="add-channel"><svg><use href="#i-plus"/></svg>Добавить</button></div>{% endif %}
-      <dialog id="add-channel" aria-label="Добавить подключение">
+      <dialog id="add-channel"{% if request.GET.edit == "access" %} data-auto-edit{% endif %} aria-label="Добавить подключение">
         <div class="between"><h2>Добавить подключение</h2><button class="square" aria-label="Закрыть" data-dismiss>×</button></div>
         <p>{{ client_title }}</p>
         <div class="actions">
@@ -182,5 +185,18 @@
     </div>
   </div>
   {% include "panel/client_menu.html" %}
+  {% if request.GET.edit == "client" or request.GET.edit == "access" %}
+    <script id="initial-client-dialog">
+      // Include the modal in the first frame, even when the deferred scripts are still loading.
+      (() => {
+        const url = new URL(location.href);
+        const dialog = document.querySelector("dialog[data-auto-edit]");
+        dialog.addEventListener("close", () => delete dialog.dataset.autoEdit, {once:true});
+        dialog.showModal();
+        url.searchParams.delete("edit");
+        history.replaceState(null, "", url);
+      })();
+    </script>
+  {% endif %}
 </div>
 {% endblock %}
