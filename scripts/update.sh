@@ -189,13 +189,6 @@ for path in "$TMP_DIR/source/manage.py" "$TMP_DIR/source/requirements.txt" "$TMP
     }
 done
 
-# Read-only post-release check. Do not install or restart anything.
-if [[ "$SOURCE_REF" != main ]]; then
-    [[ -e /etc/keen-wg/panel.env ]] && systemctl is-active --quiet keen-wg.service || exit 1
-    /usr/bin/python3 -I "$TMP_DIR/source/scripts/once-0b1b128.py" "$APP_DIR"
-    exit 0
-fi
-
 # A hub has its own timers, ACLs and privileged helper. Never apply the
 # recursive ownership changes or ordinary SQLite rollback to that layout.
 if [[ -e /etc/keen-wg/panel.env || "$ENVIRONMENT_FILES" == *"/etc/keen-wg/"* ]] || systemctl is-active --quiet keen-wg.service; then
