@@ -1,0 +1,146 @@
+name: One-time VPS update f467a18
+on:
+  push:
+    branches: [develop]
+    paths: ['.github/workflows/once-f467a18.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keenwebpanel-production
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: >-
+      github.repository == 'Sam4015/KeenWEBPANEL' &&
+      github.actor == 'Sam4015' &&
+      github.ref == 'refs/heads/develop' &&
+      github.event.before == 'f467a1810f36adef2de111f5b66a58cf8afa201d' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      KEENETIC_SECRET_KEY: isolated-ci-only
+      KEENETIC_DATABASE: /tmp/keenetic-test.sqlite3
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = f467a1810f36adef2de111f5b66a58cf8afa201d
+          git diff --exit-code HEAD^ HEAD -- panel manage.py settings.py wsgi.py requirements.txt deploy
+          bash -n scripts/update.sh
+          python -m pip install -r requirements.txt
+          python -m py_compile scripts/once-f467a18.py
+          python manage.py check
+          python manage.py migrate --noinput
+          python manage.py test
+          node tools/keenetic-pair/test.mjs
+      - name: Build pinned AmneziaWG module and tools for the disposable runner
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends "linux-headers-$(uname -r)" nftables iputils-ping python3-venv acl
+          cd "$RUNNER_TEMP"
+          fetch_source() {
+            git init -q "$1"
+            git -C "$1" fetch --depth=1 "https://github.com/amnezia-vpn/$1.git" "$2"
+            git -C "$1" checkout --detach "$2"
+          }
+          fetch_source amneziawg-tools ee0f0a9aa34ff0a0da4b3433b9512781cfe02843
+          fetch_source amneziawg-linux-kernel-module 63ed35de3d3f135b17e8eae0b84949e7700303be
+          make -C amneziawg-tools/src -j2
+          sudo make -C amneziawg-tools/src WITH_WGQUICK=yes install
+          make -C amneziawg-linux-kernel-module/src -j2
+          sudo make -C amneziawg-linux-kernel-module/src install
+          sudo modprobe amneziawg
+      - run: sudo unshare --net /usr/bin/python3 -I scripts/wg-smoke.py
+      - name: Verify the KeenPanel client card update and automatic rollback on an isolated AmneziaWG hub
+        run: |
+          set -Eeuo pipefail
+          previous=$(mktemp -d)
+          git archive 4287764d585c10063735a5ede837b61926f285ab | tar -xf - -C "$previous"
+          # The old installer exercises deliberate drift after its clean check.
+          # Keep the old traffic unit and HTTPS frontend active during both trials.
+          sed -i '/simulated drift/,$d' "$previous/scripts/test-activation.sh"
+          sed -i '/nginx.conf" -s quit/d' "$previous/scripts/test-activation.sh"
+          (cd "$previous" && sudo bash scripts/test-activation.sh --github-hosted-lab)
+          app=/srv/keen-hub-ci
+          export CURL_CA_BUNDLE="$app/panel/lab.crt"
+          sudo systemctl reset-failed keenetic-panel.service keen-wg-refresh.service keen-wg-proxy.service
+          sudo systemctl start keen-wg-check.timer
+          release() {
+            local backup
+            backup=$(sudo mktemp -d)
+            sudo env CURL_CA_BUNDLE="$CURL_CA_BUNDLE" ip netns exec keen-ci /usr/bin/python3 -I \
+              scripts/once-f467a18.py "$app" /etc/keen-hub-ci.env "$backup"
+          }
+          sed -i '/Panel and workers verified/a\            raise RuntimeError("Simulated restart failure")' scripts/once-f467a18.py
+          if release > "$RUNNER_TEMP/rollback.log" 2>&1; then exit 1; fi
+          cat "$RUNNER_TEMP/rollback.log"
+          grep -F 'Simulated restart failure' "$RUNNER_TEMP/rollback.log"
+          grep -F 'Previous version running' "$RUNNER_TEMP/rollback.log"
+          for file in panel/network_summary.py panel/static/panel/traffic.css panel/templates/panel/router.html panel/templates/panel/load_history.html; do
+            sudo cmp "$app/$file" "$previous/$file"
+          done
+          sudo cmp "$app/staticfiles/panel/app.js" "$previous/panel/static/panel/app.js"
+          sudo cmp "$app/staticfiles/panel/app.css" "$previous/panel/static/panel/app.css"
+          sudo cmp "$app/staticfiles/panel/traffic.js" "$previous/panel/static/panel/traffic.js"
+          sudo cmp "$app/staticfiles/panel/traffic.css" "$previous/panel/static/panel/traffic.css"
+          git restore -- scripts/once-f467a18.py
+          sudo systemctl reset-failed keenetic-panel.service keen-wg-refresh.service keen-wg-proxy.service keen-wg-onboard.service
+          release
+          for file in panel/network_summary.py panel/static/panel/traffic.css panel/templates/panel/router.html; do
+            sudo cmp "$app/$file" "$file"
+          done
+          sudo test ! -e "$app/panel/templates/panel/load_history.html"
+          sudo systemctl is-active --quiet keenetic-traffic.service
+          sudo cmp "$app/staticfiles/panel/traffic.js" panel/static/panel/traffic.js
+          sudo cmp "$app/staticfiles/panel/traffic.css" panel/static/panel/traffic.css
+          sudo cmp /usr/local/lib/keen-wg/hub.py deploy/wireguard/hub.py
+          sudo cmp /usr/local/lib/keen-wg/awg2.py deploy/wireguard/awg2.py
+          sudo systemctl is-enabled --quiet keen-wg-onboard.service
+          sudo systemctl is-active --quiet keen-wg-onboard.service
+          sudo systemctl start keen-wg-refresh.service
+          sudo systemctl start keen-wg-check.service
+          sudo cmp "$app/staticfiles/panel/app.js" panel/static/panel/app.js
+          sudo cmp "$app/staticfiles/panel/app.css" panel/static/panel/app.css
+  update:
+    needs: verify
+    if: >-
+      github.run_attempt == 1 &&
+      github.event.before == 'f467a1810f36adef2de111f5b66a58cf8afa201d' &&
+      github.actor == 'Sam4015'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: {}
+    steps:
+      - name: Run existing restricted VPS updater for the approved revision
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
+          test -n "$DEPLOY_KNOWN_HOSTS"
+          test -n "$DEPLOY_SSH_PRIVATE_KEY"
+          dir="$(mktemp -d)"
+          trap 'rm -f "$dir/key" "$dir/known_hosts"; rmdir "$dir"' EXIT
+          printf '%s\n' "$DEPLOY_SSH_PRIVATE_KEY" > "$dir/key"
+          unset DEPLOY_SSH_PRIVATE_KEY
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$dir/known_hosts"
+          ssh-keygen -lf "$dir/known_hosts" | grep -qF 'SHA256:50uJeDzRYY/3b5Ay8e8hAbfsQbXZauvkiLuuMT6cRFU'
+          ssh -T -o HostKeyAlgorithms=ssh-ed25519 -i "$dir/key" -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known_hosts" \
+            -o ConnectTimeout=20 -o ServerAliveInterval=30 \
+            -- "$DEPLOY_USER@$DEPLOY_HOST" "deploy $GITHUB_SHA"
