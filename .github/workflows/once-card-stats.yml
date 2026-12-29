@@ -17,7 +17,7 @@ jobs:
       github.repository == 'Sam4015/KeenWEBPANEL' &&
       github.actor == 'Sam4015' &&
       github.ref == 'refs/heads/develop' &&
-      github.event.before == '4a7249f4b8bfbd0ff4ff70761a420b1c5d2ac7ce' &&
+      github.event.before == 'a928943cf411ce1bd20f4eda27e131eb595620ea' &&
       github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 8
@@ -32,7 +32,7 @@ jobs:
           persist-credentials: false
       - run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 4a7249f4b8bfbd0ff4ff70761a420b1c5d2ac7ce
+          test "$(git rev-parse HEAD^)" = a928943cf411ce1bd20f4eda27e131eb595620ea
           git diff --exit-code HEAD^ HEAD -- panel manage.py settings.py wsgi.py requirements.txt deploy
           bash -n scripts/update.sh
           python3 -m py_compile scripts/once-card-stats.py
@@ -40,7 +40,7 @@ jobs:
     needs: verify
     if: >-
       github.run_attempt == 1 &&
-      github.event.before == '4a7249f4b8bfbd0ff4ff70761a420b1c5d2ac7ce' &&
+      github.event.before == 'a928943cf411ce1bd20f4eda27e131eb595620ea' &&
       github.actor == 'Sam4015'
     runs-on: ubuntu-latest
     timeout-minutes: 15
