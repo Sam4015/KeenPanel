@@ -12,6 +12,8 @@ on:
       - 'scripts/app_certificates.py'
       - 'deploy/wireguard/keen-wg-origins.*'
       - 'deploy/wireguard/gateway.nginx'
+      - 'scripts/test-maintenance.sh'
+      - 'scripts/hub_maintenance.py'
       - 'scripts/update.sh'
       - 'scripts/uninstall.sh'
       - '.github/workflows/standalone.yml'
@@ -184,7 +186,11 @@ jobs:
           test "$(sudo awg show wg-panel listen-port)" = "$port"
           test "$(sudo awg show kwg-lan-31 listen-port)" = "$((port + 31))"
           key=$(sudo awg show wg-panel public-key)
-          sudo bash "$app/scripts/update.sh" --source-ref "$GITHUB_SHA"
-          if sudo bash "$app/scripts/uninstall.sh" --check; then exit 1; fi
-          if sudo bash scripts/install.sh --domain panel.example.invalid; then exit 1; fi
-          test "$key" = "$(sudo awg show wg-panel public-key)"
+          sudo bash scripts/test-maintenance.sh --github-hosted-lab "$GITHUB_SHA" "$lab/ca.crt"
+          if [[ "${{ matrix.setup }}" == existing-vpn ]]; then
+              test "$public" = "$(sudo awg show awg0 public-key)"
+              test "$peer" = "$(sudo awg show awg0 peers)"
+              test "$(sudo awg show awg0 listen-port)" = 51902
+              sudo ip -4 route get 10.77.0.2 | grep -F 'dev awg0'
+              sudo docker network inspect kp-test >/dev/null
+          fi

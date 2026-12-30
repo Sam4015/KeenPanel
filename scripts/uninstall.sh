@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Remove only the standard, standalone KeenPanel installation. Keep a private backup.
+# Select the installed layout. Never fall through to standalone removal for a hub.
 set -Eeuo pipefail
 umask 077
 app=/opt/keenetic-webpanel
@@ -20,7 +20,9 @@ case "${1:-}" in
 esac
 (( $# <= 1 && EUID == 0 )) || abort "Запустите через sudo без параметров или с --check."
 if [[ -e /etc/keen-wg || -e /usr/local/lib/keen-wg ]] || systemctl cat keen-wg.service >/dev/null 2>&1; then
-    abort "Обнаружен хаб AmneziaWG. Сначала сохраните ключи и отключите хаб по инструкции."
+    helper="$(dirname -- "${BASH_SOURCE[0]}")/hub_maintenance.py"
+    [[ -f "$helper" ]] || abort "Сначала обновите KeenPanel."
+    exec /usr/bin/python3 -I "$helper" remove "$@"
 fi
 [[ -d "$app" && -d "$data" && -f "$app/manage.py" && -f "$data/data.sqlite3" &&
    -f "$env_file" && -f "$site" && -L "$link" && "$(readlink "$link")" == "$site" ]] ||

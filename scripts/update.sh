@@ -160,22 +160,6 @@ for path in "$APP_DIR/manage.py" "$VENV_DIR/bin/pip" "$VENV_DIR/bin/python" "$EN
     }
 done
 
-set -a
-# shellcheck disable=SC1090
-. "$ENV_FILE"
-set +a
-DATABASE_FILE="${KEENETIC_DATABASE:-$APP_DIR/data.sqlite3}"
-[[ "$DATABASE_FILE" == /* ]] || DATABASE_FILE="$APP_DIR/$DATABASE_FILE"
-[[ -f "$DATABASE_FILE" ]] || {
-    echo "Не найдена база данных панели: $DATABASE_FILE" >&2
-    exit 1
-}
-
-id -u "$SERVICE_USER" >/dev/null 2>&1 || {
-    echo "Системный пользователь $SERVICE_USER не найден." >&2
-    exit 1
-}
-
 echo "Скачиваю версию $SOURCE_REF из Sam4015/KeenWEBPANEL..."
 if [[ "$SOURCE_REF" == "main" ]]; then
     SOURCE_ARCHIVE_URL="https://github.com/Sam4015/KeenWEBPANEL/archive/refs/heads/main.tar.gz"
@@ -195,20 +179,28 @@ for path in "$TMP_DIR/source/manage.py" "$TMP_DIR/source/requirements.txt" "$TMP
     }
 done
 
-# A hub has its own timers, ACLs and privileged helper. Never apply the
-# recursive ownership changes or ordinary SQLite rollback to that layout.
-if [[ -e /etc/keen-wg/panel.env || "$ENVIRONMENT_FILES" == *"/etc/keen-wg/"* ]] || systemctl is-active --quiet keen-wg.service; then
-    python3 -I "$TMP_DIR/source/scripts/check-hub-release.py" "$TMP_DIR/source" "$APP_DIR" "$DATABASE_FILE"
-    units=(keenetic-panel.service keen-wg.service keen-wg-sync.socket keen-wg-refresh.timer keen-wg-check.timer keenetic-traffic.service)
-    if systemctl cat keen-wg-proxy.service >/dev/null 2>&1 || grep -qs '^WG_PROXY_DOMAIN=.' /etc/keen-wg/panel.env; then
-        units+=(keen-wg-proxy.service)
-    fi
-    for unit in "${units[@]}"; do
-        systemctl is-active --quiet "$unit" || { echo "Не запущена служба $unit" >&2; exit 1; }
-    done
-    echo "Код панели и статика уже соответствуют релизу, миграции применены. Службы хаба работают."
+# Never source a hub's environment in a root shell or use legacy recursive chown.
+if [[ -e /etc/keen-wg || -e /usr/local/lib/keen-wg || "$ENVIRONMENT_FILES" == *"/etc/keen-wg/"* ]] ||
+        systemctl cat keen-wg.service >/dev/null 2>&1; then
+    /usr/bin/python3 -I "$TMP_DIR/source/scripts/hub_maintenance.py" update
     exit 0
 fi
+
+set -a
+# shellcheck disable=SC1090
+. "$ENV_FILE"
+set +a
+DATABASE_FILE="${KEENETIC_DATABASE:-$APP_DIR/data.sqlite3}"
+[[ "$DATABASE_FILE" == /* ]] || DATABASE_FILE="$APP_DIR/$DATABASE_FILE"
+[[ -f "$DATABASE_FILE" ]] || {
+    echo "Не найдена база данных панели: $DATABASE_FILE" >&2
+    exit 1
+}
+
+id -u "$SERVICE_USER" >/dev/null 2>&1 || {
+    echo "Системный пользователь $SERVICE_USER не найден." >&2
+    exit 1
+}
 
 mkdir -p "$BACKUP_ROOT"
 BACKUP_DIR="$BACKUP_ROOT/$(date -u +%Y%m%dT%H%M%SZ)"

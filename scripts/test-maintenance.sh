@@ -1,0 +1,78 @@
+#!/bin/bash
+# Disposable GitHub runner with test certificates. Never run on a live installation.
+set -Eeuo pipefail
+app=/opt/keenetic-webpanel
+data=/var/lib/keenetic-webpanel/data.sqlite3
+[[ $EUID = 0 && ${1:-} == --github-hosted-lab && -d /home/runner/work ]]
+grep -Fxq 'KEENETIC_HOSTS=panel.example.invalid' /etc/keenetic-webpanel.env
+export CURL_CA_BUNDLE=$3
+key=$(awg show wg-panel public-key)
+(
+    cd "$app"
+    set -a
+    source /etc/keenetic-webpanel.env
+    source /etc/keen-wg/panel.env
+    set +a
+    runuser -u keenetic-webpanel -- .venv/bin/python manage.py shell -c '
+from panel.models import User, Router
+from panel.wireguard import synchronize
+router = Router.objects.create(owner=User.objects.get(username="admin"), name="maintenance-test")
+synchronize(router, "create")'
+)
+client=$(awg show wg-panel peers)
+test -n "$client"
+check_data() {
+    test "$key" = "$(awg show wg-panel public-key)"
+    test "$client" = "$(awg show wg-panel peers)"
+    runuser -u keenetic-webpanel -- python3 - "$data" <<'PY'
+import sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as db:
+    assert db.execute('pragma quick_check').fetchall() == [('ok',)]
+    assert db.execute("select count(*) from panel_router where name='maintenance-test'").fetchone() == (1,)
+    assert db.execute("select count(*) from panel_wireguardlease where router_id is not null").fetchone() == (1,)
+    assert db.execute("select count(*) from panel_proxyorigin where target is not null").fetchone() == (20,)
+    assert not db.execute("select 1 from sqlite_master where name='rollback_probe'").fetchone()
+PY
+}
+check_data
+if bash scripts/install.sh --domain panel.example.invalid; then exit 1; fi
+# A broken release passes migrations, then fails the actual HTTPS health check.
+lab=$(mktemp -d)
+cp -r panel scripts deploy manage.py settings.py wsgi.py requirements.txt "$lab/"
+sed -i 's/KeenPanel<\/title>/Broken<\/title>/' "$lab/panel/templates/panel/base.html"
+cat > "$lab/panel/migrations/9999_rollback_probe.py" <<'PY'
+from django.db import migrations
+class Migration(migrations.Migration):
+    dependencies = [('panel', '0036_proxy_origins')]
+    operations = [migrations.RunSQL("CREATE TABLE rollback_probe (id INTEGER)")]
+PY
+if python3 -I "$lab/scripts/hub_maintenance.py" update > "$lab/result" 2>&1; then exit 1; fi
+cat "$lab/result"
+grep -Fq 'Applying panel.9999_rollback_probe... OK' "$lab/result"
+grep -Fq 'Предыдущая версия работает.' "$lab/result"
+test ! -e "$app/panel/migrations/9999_rollback_probe.py"
+check_data
+echo '/* old release */' >>"$app/panel/static/panel/app.css"
+echo '/* old release */' >>"$app/staticfiles/panel/app.css"
+bash "$app/scripts/update.sh" --source-ref "$2"
+cmp panel/static/panel/app.css "$app/staticfiles/panel/app.css"
+cmp panel/static/panel/app.css "$app/panel/static/panel/app.css"
+pid=$(systemctl show -p MainPID --value keenetic-panel)
+bash "$app/scripts/update.sh" --source-ref "$2"
+test "$pid" = "$(systemctl show -p MainPID --value keenetic-panel)"
+uninstall=$app/scripts/uninstall.sh
+bash "$uninstall" --check
+if echo wrong.invalid | bash "$uninstall"; then exit 1; fi
+echo '# custom gateway' >> /etc/nginx/conf.d/keen-wg-apps.conf
+if bash "$uninstall" --check; then exit 1; fi
+sed -i '$d' /etc/nginx/conf.d/keen-wg-apps.conf
+check_data
+echo panel.example.invalid | bash "$uninstall"
+for item in "$app" "$data" /etc/keen-wg /usr/local/lib/keen-wg /etc/nginx/conf.d/keen-wg-{apps,acme}.conf \
+    /etc/systemd/system/keen-wg* /sys/class/net/{wg-panel,kwg-lan-31} /etc/letsencrypt/live/keenpanel-apps-1; do
+    test ! -e "$item"
+done
+test -d /etc/letsencrypt/live/panel.example.invalid
+nginx -t
+test -f /var/backups/keenetic-webpanel/removed-*/etc/keen-wg/hub.cred
+test -f /var/backups/keenetic-webpanel/removed-*/var/lib/keenetic-webpanel/data.sqlite3
