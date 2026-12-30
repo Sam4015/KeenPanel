@@ -5,15 +5,18 @@ from unittest.mock import patch
 from django.conf import settings
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.test import override_settings
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 from panel.models import Connection, Router, User
+from panel.notifications import record
 
 
 @override_settings(SECURE_SSL_REDIRECT=False, SESSION_COOKIE_SECURE=False, CSRF_COOKIE_SECURE=False)
 class MotionTests(StaticLiveServerTestCase):
     def setUp(self):
         owner = User.objects.create_user(username="demo")
+        record(owner.pk, "info", "Событие панели")
+        record(owner.pk, "login", "Вход в роутер", read=True)
         self.client.force_login(owner)
         router = Router.objects.create(name="Дом", owner=owner)
         Connection.objects.create(router=router, method="direct", name="Home",
@@ -45,6 +48,26 @@ class MotionTests(StaticLiveServerTestCase):
         """)
         page.goto(self.live_server_url + "/")
         return page
+
+    def test_one_click_clears_only_the_open_notification_tab(self):
+        page = self.page(390)
+        posts = []
+        page.on("request", lambda r: posts.append(r.url) if r.method == "POST" else None)
+        page.click("[data-bell]")
+        clear = page.locator("[data-clear-all]")
+        status = page.locator("[data-feed-status]")
+        expect(page.locator("[data-feed]")).to_contain_text("Событие панели")
+        clear.click()
+        expect(status).to_have_text("Событий пока нет")
+        expect(clear).to_be_disabled()
+        page.click("[data-logins-tab]")
+        expect(page.locator("[data-feed]")).to_contain_text("Вход в роутер")
+        clear.click()
+        expect(status).to_have_text("Входов пока нет")
+        expect(clear).to_be_disabled()
+        self.assertEqual(posts, [self.live_server_url + "/notifications/",
+                                 self.live_server_url + "/notifications/?logins=1"])
+        self.assertFalse(self.errors)
 
     def test_notifications_keep_layout_while_closing(self):
         for width in (390, 1280):
@@ -97,7 +120,7 @@ class MotionTests(StaticLiveServerTestCase):
         check.assert_called_once()
         self.assertTrue(page.evaluate("window.marker"))
         self.assertEqual(page.input_value("[data-search]"), "Дом")
-        page.click(".client-row:visible .row-actions a")
+        page.click(".client-row:visible .client-identity")
         page.wait_for_selector("[data-router-card]")
         page.click("[data-open-router-rename-dialog]")
         page.fill("#client-name-input", "Новый дом")

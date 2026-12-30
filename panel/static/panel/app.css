@@ -567,8 +567,6 @@ h1:has(> .count) { display:flex; align-items:center; gap:10px }
 .event-actions { display:flex; justify-content:space-between; padding:0 18px; border-bottom:1px solid var(--line) }
 .event-actions button { min-height:44px; font-size:13px; color:var(--blue) }
 .event-actions button:last-child { color:var(--red) }
-.event-clear { padding:12px 18px; background:var(--rose) }
-.event-clear .row { margin-top:10px; justify-content:flex-end }
 [data-feed-status]:not(:empty) { text-align:center; padding:24px 12px; color:var(--muted) }
 .event-scroll { overflow:auto; overscroll-behavior:contain; max-height:68dvh; min-height:0 }
 [data-feed] { padding:0; margin:0; list-style:none }
@@ -678,7 +676,7 @@ form.check[aria-busy=true] button { color:var(--blue) }
   .event-tabs:has([data-logins-tab][aria-pressed=true])::before { transform:translateX(100%) }
   .event-tabs button[aria-pressed=true] { background:transparent; box-shadow:none }
   .event-scroll { min-height:min(180px,32dvh) }
-  .event-clear:not([hidden]),[data-count]:not([hidden]),.notice { animation:appear 170ms var(--ease-out) }
+  [data-count]:not([hidden]),.notice { animation:appear 170ms var(--ease-out) }
   @keyframes appear { from { opacity:0; translate:0 4px } }
   @supports (interpolate-size:allow-keywords) {
     details::details-content {

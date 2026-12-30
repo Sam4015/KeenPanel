@@ -851,14 +851,13 @@ if (bell) {
   const find = name => box.querySelector("[data-" + name + "]");
   const count = bell.querySelector("[data-count]");
   const feed = find("feed"), status = find("feed-status"), more = find("older");
-  const readAll = find("read-all"), clear = find("clear-all"), confirm = box.querySelector(".event-clear");
+  const readAll = find("read-all"), clear = find("clear-all");
   const kinds = {login:"Вход", success:"Готово", info:"Событие", warning:"Требует внимания", error:"Ошибка"};
   let busy = false, last = 0, unread = 0, revision = 0, logins = false;
   function switchTab(value) {
     if (busy) return;
     logins = value;
     last = 0;
-    confirmation(false);
     feed.inert = true;
     feed.setAttribute("aria-busy", "true");
     more.hidden = true;
@@ -905,11 +904,6 @@ if (bell) {
     }
     return li;
   }
-  function confirmation(show) {
-    confirm.hidden = !show;
-    clear.parentElement.hidden = show;
-    if (show) find("cancel-clear").focus();
-  }
   async function update(action = "", id = last, item = null) {
     if (busy) return;
     busy = true;
@@ -946,7 +940,6 @@ if (bell) {
         more.hidden = !data.more;
       }
       status.textContent = feed.childElementCount ? "" : (logins ? "Входов пока нет" : "Событий пока нет");
-      confirmation(false);
     } catch {
       if (!action) feed.replaceChildren();
       status.textContent = "Не удалось обновить журнал. Откройте его повторно.";
@@ -972,9 +965,7 @@ if (bell) {
     } catch { /* Keep the last confirmed count until the next successful poll. */ }
   }
   bell.onclick = () => { box.showModal(); switchTab(false); };
-  clear.onclick = () => confirmation(true);
-  find("cancel-clear").onclick = () => { confirmation(false); clear.focus(); };
-  find("confirm-clear").onclick = () => update("clear_all");
+  clear.onclick = () => update("clear_all");
   more.onclick = () => update("more");
   readAll.onclick = () => update("read_all");
   document.addEventListener("visibilitychange", poll);
