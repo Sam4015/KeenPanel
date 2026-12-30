@@ -77,10 +77,9 @@
       {% endif %}
       {% if peer %}
         <div class="client-addresses">
-          {% include "panel/ip_copy.html" with label="VPN IP" ip=peer.ip %}
-          {% if live.lan %}{% include "panel/ip_copy.html" with label="LAN IP" ip=live.lan %}{% endif %}
+          <div><small>VPN IP</small><strong>{{ peer.ip }}</strong></div>
+          {% if live.lan %}<div><small>LAN IP</small><strong>{{ live.lan }}</strong></div>{% endif %}
         </div>
-        <small class="copy-notice" role="status"></small>
       {% endif %}
       {% if pairing and not wg_connection.wg_retry_at %}
         {% if setup_wg %}

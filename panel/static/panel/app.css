@@ -213,12 +213,9 @@ dialog .form-card { margin:14px 0 }
 .login-toggle[aria-checked=true] span { background:var(--button); justify-content:flex-end }
 .split [data-route]:only-child .primary { border-radius:12px }
 .client-addresses { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px }
-.copy-ip { background:var(--tint); text-align:left; border-radius:12px; display:flex; align-items:center; justify-content:space-between; padding:8px 12px; flex:1 1 144px; gap:4px; font-variant-numeric:tabular-nums }
-.copy-ip small { margin:0 }
-.copy-ip strong { font-size:14px; font-weight:600 }
-.copy-ip svg { width:16px; height:16px; color:var(--blue) }
-.copy-notice { text-align:center; color:var(--blue) }
-.copy-notice:empty { display:none }
+.client-addresses > div { background:var(--tint); border-radius:12px; padding:8px 12px; flex:1 1 124px; font-variant-numeric:tabular-nums }
+.client-addresses small { display:block; margin:0 }
+.client-addresses strong { font-size:14px; font-weight:600; user-select:text }
 .access-card { display:grid; gap:16px }
 .access-card code { display:block; font-size:13px; overflow-wrap:anywhere; margin:6px 0 12px }
 .access-card .form-card small { font-size:14px; margin:0 }

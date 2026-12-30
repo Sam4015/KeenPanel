@@ -578,26 +578,6 @@ function bindRouter(signal) {
     clientSettings.close();
     openFirewall();
   });
-
-  let copyTimeout;
-  document.querySelectorAll("[data-copy-ip]").forEach(button => {
-    button.addEventListener("click", async () => {
-      const notice = document.querySelector(".copy-notice");
-      try {
-        await navigator.clipboard.writeText(button.dataset.copyIp);
-        notice.textContent = "Скопировано " + button.dataset.copyIp;
-      } catch {
-        const range = document.createRange();
-        range.selectNodeContents(button.querySelector("strong"));
-        const selection = window.getSelection();
-        selection.removeAllRanges();
-        selection.addRange(range);
-        notice.textContent = "Адрес выделен. Скопируйте его вручную.";
-      }
-      clearTimeout(copyTimeout);
-      copyTimeout = setTimeout(() => { notice.textContent = ""; }, 2400);
-    });
-  });
 }
 
 function bindInterfaces() {

@@ -39,11 +39,12 @@ class OnboardingTests(TestCase):
             self.peer.handshake = self.peer.checked_at = timezone.now()
             self.peer.save()
 
-    def test_editor_and_address_copy_work_for_new_and_existing_clients(self):
+    def test_editor_and_plain_addresses_for_new_and_existing_clients(self):
         self.create(False)
         card = self.client.get(self.path, secure=True)
-        self.assertContains(card, f'data-copy-ip="{self.peer.ip}"')
-        self.assertNotContains(card, 'Скопировать LAN IP')
+        self.assertContains(card, f'<div><small>VPN IP</small><strong>{self.peer.ip}</strong></div>')
+        self.assertNotContains(card, '<small>LAN IP</small>')
+        self.assertNotContains(card, 'data-copy-ip')
         self.peer.handshake = self.peer.checked_at = timezone.now()
         self.peer.save()
         with tls_router():
@@ -54,7 +55,9 @@ class OnboardingTests(TestCase):
         home = {"name": "Home", "rci_id": "Bridge0", "type": "Bridge", "ipv4": "172.20.14.5/24"}
         Connection.objects.update(interfaces_data=[home])
         card = self.client.get(self.path, secure=True)
-        self.assertContains(card, 'data-copy-ip="172.20.14.5"')
+        self.assertContains(card, '<div><small>LAN IP</small><strong>172.20.14.5</strong></div>')
+        self.assertNotContains(card, 'data-copy-ip')
+        self.assertNotContains(card, 'href="#i-copy"')
         self.assertContains(card, f'href="{self.access}?edit=login"', count=1)
         self.assertNotContains(card, "Изменить настройки")
         self.assertNotContains(card, "Проверить HTTPS вручную")
@@ -62,7 +65,7 @@ class OnboardingTests(TestCase):
         self.assertRedirects(self.client.get(self.access, secure=True), self.path + "?edit=client",
                              fetch_redirect_response=False)
         Connection.objects.update(interfaces_data=[home, dict(home, ipv4="10.1.1.1")])
-        self.assertNotContains(self.client.get(self.path, secure=True), "Скопировать LAN IP")
+        self.assertNotContains(self.client.get(self.path, secure=True), "<small>LAN IP</small>")
 
     def test_one_shared_snapshot_and_immediate_login_without_open_card(self):
         self.create(False)

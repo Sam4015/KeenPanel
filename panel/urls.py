@@ -105,7 +105,8 @@ def overview(request):
         state = connection_state(connections, getattr(router, "wg", None)).label
         status_counts[state] += 1
         latest_firmware = latest(connections, "firmware", "firmware_at")
-        firmware_counts[latest_firmware.firmware if latest_firmware else "Неизвестно"] += 1
+        if latest_firmware:
+            firmware_counts[latest_firmware.firmware] += 1
         latest_diagnostic = latest(connections, "uptime_seconds", "diagnostics_at")
         if latest_diagnostic and latest_diagnostic.uptime_seconds is not None:
             uptime = latest_diagnostic.uptime_seconds
@@ -117,20 +118,18 @@ def overview(request):
                 uptime_label = "7–30 дней"
             else:
                 uptime_label = "Больше 30 дней"
-        else:
-            uptime_label = "Неизвестно"
-        uptime_counts[uptime_label] += 1
+            uptime_counts[uptime_label] += 1
 
         latest_model_connection = latest(connections, "device_model", "checked_at")
-        model = latest_model_connection.device_model if latest_model_connection else ""
-        model_counts[model or "Неизвестно"] += 1
+        if latest_model_connection:
+            model_counts[latest_model_connection.device_model] += 1
 
     def chart(title, counts, order=None):
         entries = []
         for label, count in (order if order is not None else sorted(counts.items(), key=lambda item: (-item[1], item[0]))):
             index = len(entries) + (0 if title == "Статус клиентов" else 3)
             entries.append({"label": label, "count": count, "color": colors[index % len(colors)]})
-        total = sum(item["count"] for item in entries)
+        total = len(routers)
         stops = []
         start = 0.0
         for item in entries:
@@ -139,13 +138,15 @@ def overview(request):
             end = start + item["count"] * 360 / total
             stops.append(f"{item['color']} {start:.2f}deg {end:.2f}deg")
             start = end
-        gradient = ", ".join(stops) if stops else "#e6eaf0 0deg 360deg"
+        # Leave missing measurements uncoloured without inflating the known shares.
+        if sum(item["count"] for item in entries) < total:
+            stops.append(f"var(--line) {start:.2f}deg 360deg")
+        gradient = ", ".join(stops)
         return {"title": title, "entries": entries, "total": total, "gradient": gradient}
 
     status_chart = chart("Статус клиентов", status_counts, [
         ("Активны", status_counts["Онлайн"]),
         ("Офлайн", status_counts["Офлайн"]),
-        ("Неизвестно", status_counts["Неизвестно"]),
     ])
     firmware_chart = chart("Версии KeeneticOS", firmware_counts)
     uptime_chart = chart("Время работы", uptime_counts, [
@@ -153,7 +154,6 @@ def overview(request):
         ("1–7 дней", uptime_counts["1–7 дней"]),
         ("7–30 дней", uptime_counts["7–30 дней"]),
         ("Больше 30 дней", uptime_counts["Больше 30 дней"]),
-        ("Неизвестно", uptime_counts["Неизвестно"]),
     ])
     model_chart = chart("Модели роутеров", model_counts)
     return render(request, "panel/overview.html", {

@@ -244,14 +244,35 @@ class PanelFlowTests(TestCase):
             diagnostics_at=now,
         )
 
+        complete = self.client.get("/", secure=True)
+        self.assertNotContains(complete, "Неизвестно")
+        for chart in complete.context["charts"]:
+            self.assertEqual(chart["total"], 2)
+            self.assertNotIn("var(--line)", chart["gradient"])
+
         Router.objects.create(owner=self.user, name="Без подключения")
 
         response = self.client.get("/", secure=True)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context["active_count"], 1)
-        for label in ("Статус клиентов", "Версии KeeneticOS", "Время работы", "Модели роутеров", "Активны", "Офлайн", "Неизвестно", "5.1.10", "5.0.2", "1–7 дней", "Больше 30 дней", "Giga (KN-1012)", "Viva (KN-1912)"):
+        for label in ("Статус клиентов", "Версии KeeneticOS", "Время работы", "Модели роутеров", "Активны", "Офлайн", "5.1.10", "5.0.2", "1–7 дней", "Больше 30 дней", "Giga (KN-1012)", "Viva (KN-1912)"):
             self.assertContains(response, label)
         self.assertEqual(response.content.count(b"class=\"donut-chart\""), 4)
+
+        self.assertNotContains(response, "Неизвестно")
+        self.assertContains(response, "Нет данных · 1")
+        for chart in response.context["charts"]:
+            self.assertEqual(chart["total"], 3)
+            self.assertEqual(sum(row["count"] for row in chart["entries"]), 2)
+            self.assertIn("var(--line) 240.00deg 360deg", chart["gradient"])
+
+    def test_overview_with_no_measurements_keeps_the_client_total(self):
+        Router.objects.create(owner=self.user, name="Новый")
+        response = self.client.get("/", secure=True)
+        self.assertNotContains(response, "Неизвестно")
+        for chart in response.context["charts"]:
+            self.assertEqual(chart["total"], 1)
+            self.assertEqual(chart["gradient"], "var(--line) 0.00deg 360deg")
 
     def test_password_change_clears_forced_change_flag(self):
         self.user.must_change_password = True
