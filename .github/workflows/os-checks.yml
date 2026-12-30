@@ -1,0 +1,34 @@
+name: VPS compatibility
+on:
+  workflow_dispatch:
+  push:
+    branches: [develop]
+    paths:
+      - '.github/workflows/os-checks.yml'
+      - '.github/tests/**'
+      - 'scripts/install*.sh'
+      - 'scripts/install_network.py'
+      - 'scripts/activate-hub.py'
+      - 'scripts/hub_maintenance.py'
+      - 'scripts/finish-install.sh'
+      - 'scripts/test-maintenance.sh'
+      - 'scripts/update.sh'
+      - 'scripts/uninstall.sh'
+      - 'requirements.txt'
+permissions:
+  contents: read
+jobs:
+  guest:
+    name: ${{ matrix.os }} (amd64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04, debian-12, debian-13]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Boot the distribution kernel, install and test KeenPanel
+        run: bash .github/tests/boot-guest.sh "${{ matrix.os }}"
