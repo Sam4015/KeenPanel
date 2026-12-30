@@ -21,6 +21,7 @@ LIB = Path("/usr/local/lib/keen-wg")
 UNITS = Path("/etc/systemd/system")
 DATA = Path("/var/lib/keenetic-webpanel")
 DB = DATA / "data.sqlite3"
+LETSENCRYPT = Path("/etc/letsencrypt")
 BACKUPS = Path("/var/backups/keenetic-webpanel")
 USER = "keenetic-webpanel"
 PANEL = "keenetic-panel.service"
@@ -88,7 +89,19 @@ with closing(sqlite3.connect(Path(sys.argv[1]).as_uri() + '?mode=ro', uri=True))
     if db.execute('pragma quick_check').fetchall() != [('ok',)] or db.execute('pragma foreign_key_check').fetchone():
         raise RuntimeError('SQLite integrity check failed')
     print(*[row[0] for row in db.execute("select name from django_migrations where app='panel'")])
-    if len(sys.argv) == 3:
+    if len(sys.argv) == 4:
+        db.execute("ATTACH DATABASE ? AS old", (Path(sys.argv[3]).as_uri() + '?mode=ro',))
+        for table, fields in [
+            ('router', 'id,owner_id,name'),
+            ('wireguardpeer', 'id,router_id,public,encrypted_key,enabled'),
+            ('wireguardlease', 'id,router_id,ip'),
+            ('connection', 'id,router_id'),
+            ('localapp', 'id,peer_id,scheme,port,lan_ip,login_mode,encrypted_credentials'),
+        ]:
+            query = f"SELECT {fields} FROM old.panel_{table} EXCEPT SELECT {fields} FROM main.panel_{table}"
+            if db.execute(query).fetchone():
+                raise RuntimeError(f"Migration changed existing client data in {table}")
+    elif len(sys.argv) == 3:
         with closing(sqlite3.connect(sys.argv[2])) as dest:
             db.backup(dest)
 """
@@ -218,7 +231,9 @@ def update(hub):
         stage = Path(folder)
         if "system.posix_acl_default" in os.listxattr(stage):
             os.removexattr(stage, "system.posix_acl_default")
-        stage.chmod(0o711)
+        # Python must enumerate the import directory as the service user.
+        shutil.chown(stage, group=USER)
+        stage.chmod(0o750)
         old = stage/"previous"
         old.mkdir()
         for path, data in (files | assets).items():
@@ -258,7 +273,7 @@ def update(hub):
             hub.manage(stage, trial, "check")
             hub.manage(stage, trial, "migrate", "--noinput")
             hub.manage(stage, trial, "migrate", "--check")
-            require(database(trial) == migrations, "Не прошла проверка миграций.")
+            require(database(trial, "--compare", original) == migrations, "Не прошла проверка миграций.")
             for name in [*MANAGED, "staticfiles"]:
                 if (app/name).exists():
                     (app/name).rename(old/name)
@@ -290,7 +305,7 @@ def update(hub):
 
 def application_certs(domain):
     # Only the batches issued for the exact labels in this installation.
-    base = Path("/etc/letsencrypt")
+    base = LETSENCRYPT
     for path in (CONF/"https").glob("*.names"):
         require(re.fullmatch("[1-9][0-9]*", path.stem), "Неизвестный набор сертификатов.")
         name = "keenpanel-apps-" + path.stem
