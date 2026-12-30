@@ -179,7 +179,7 @@ Workflow `.github/workflows/deploy.yml` сначала устанавливае�
 2. Откройте VPS под root или пользователем с `sudo` и выполните команду ниже, заменив пример публичного ключа на содержимое файла `.pub` (под root уберите `sudo`). Скрипт создаёт пользователя `keenetic-deploy` без пароля и устанавливает ключ с ограничением до деплоя. Скрипт скачивает только два вспомогательных файла из публичного репозитория и проверяет формат SSH-ключа:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Sam4015/KeenWEBPANEL/main/scripts/provision-github-deploy.sh | sudo bash -s -- 'ssh-ed25519 AAAA... keenwebpanel-github-actions'
+curl -fsSL https://raw.githubusercontent.com/Sam4015/KeenPanel/main/scripts/provision-github-deploy.sh | sudo bash -s -- 'ssh-ed25519 AAAA... keenwebpanel-github-actions'
 ```
 
 3. В GitHub откройте **Settings → Secrets and variables → Actions**. Создайте repository variables `DEPLOY_HOST`, `DEPLOY_USER` и `DEPLOY_KNOWN_HOSTS`, а также secret `DEPLOY_SSH_PRIVATE_KEY`.
@@ -187,7 +187,7 @@ curl -fsSL https://raw.githubusercontent.com/Sam4015/KeenWEBPANEL/main/scripts/p
    - `DEPLOY_USER` — `keenetic-deploy`.
    - `DEPLOY_KNOWN_HOSTS` — проверенная строка публичного SSH host key в формате `host ssh-ed25519 AAAA...`; отпечаток сверяйте по доверенному каналу, не используйте `ssh-keyscan` как проверку подлинности.
    - `DEPLOY_SSH_PRIVATE_KEY` — целиком приватный ключ из парного файла без `.pub`.
-4. В Actions выберите **Test and deploy KeenWEBPANEL → Run workflow**, ветка `main`. Дождитесь успешных проверок и статуса деплоя. Затем каждый push в `main` будет запускать скрипт обновления. Перед публикацией workflow фиксирует SHA текущего коммита, чтобы на сервер попала именно прошедшая проверки версия.
+4. В Actions выберите **Test and deploy KeenPanel → Run workflow**, ветка `main`. Дождитесь успешных проверок и статуса деплоя. Затем каждый push в `main` будет запускать скрипт обновления. Перед публикацией workflow фиксирует SHA текущего коммита, чтобы на сервер попала именно прошедшая проверки версия.
 
 Публичный host key VPS не является секретом, но его нужно проверить до добавления в Actions variable. Workflow запускает деплой только для `main`, после тестов и с закреплённым SHA; секрет приватного SSH-ключа не передаётся тестам или pull request.
 

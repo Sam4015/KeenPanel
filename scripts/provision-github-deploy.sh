@@ -23,7 +23,7 @@ fi
 
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
-SOURCE_BASE="https://raw.githubusercontent.com/Sam4015/KeenWEBPANEL/main"
+SOURCE_BASE="https://raw.githubusercontent.com/Sam4015/KeenPanel/main"
 for path in deploy/keenwebpanel-ssh-command deploy/keenwebpanel-deploy; do
     curl --fail --location --silent --show-error \
         "$SOURCE_BASE/$path" -o "$TMP_DIR/$(basename "$path")"

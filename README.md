@@ -2,7 +2,10 @@
   <img src="panel/static/panel/pwa/v1/icon-192.png" width="82" alt="">
 </p>
 <h1 align="center">KeenPanel</h1>
-<p align="center"><strong>Ваши роутеры Keenetic и Netcraze в одной панели на собственном VPS</strong></p>
+<p align="center">
+  <strong>Управление роутерами Keenetic и Netcraze с вашего VPS</strong><br>
+  Подключение через AmneziaWG 2.0 · Мониторинг сети · Вход в веб-интерфейсы и приложения
+</p>
 <p align="center">
   <a href="#установка-на-vps">Установка</a> ·
   <a href="#обновить-keenpanel">Обновление</a> ·
@@ -50,8 +53,8 @@
 
 ```bash
 sudo apt-get update && sudo apt-get install -y git ca-certificates &&
-git clone --depth 1 --branch main https://github.com/Sam4015/KeenWEBPANEL.git &&
-sudo bash KeenWEBPANEL/scripts/install.sh
+git clone --depth 1 --branch main https://github.com/Sam4015/KeenPanel.git &&
+sudo bash KeenPanel/scripts/install.sh
 ```
 
 1. Введите домен панели без `https://` и пути. Установщик подготовит модуль и утилиты AmneziaWG, проверит два тестовых туннеля, настроит HTTPS, запустит панель и создаст VPN-хаб.
@@ -70,7 +73,7 @@ sudo bash KeenWEBPANEL/scripts/install.sh
 (
   file=$(mktemp) || exit 1
   trap 'rm -f "$file"' EXIT
-  curl -fsSL https://raw.githubusercontent.com/Sam4015/KeenWEBPANEL/main/scripts/update.sh -o "$file" &&
+  curl -fsSL https://raw.githubusercontent.com/Sam4015/KeenPanel/main/scripts/update.sh -o "$file" &&
   sudo bash "$file"
 )
 ```

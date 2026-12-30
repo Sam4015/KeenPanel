@@ -142,7 +142,7 @@ on_exit() {
 trap on_exit EXIT
 
 if (( EUID != 0 )); then
-    echo "Запустите обновление от root, например: curl -fsSL https://raw.githubusercontent.com/Sam4015/KeenWEBPANEL/main/scripts/update.sh | sudo bash" >&2
+    echo "Запустите обновление от root, например: curl -fsSL https://raw.githubusercontent.com/Sam4015/KeenPanel/main/scripts/update.sh | sudo bash" >&2
     exit 1
 fi
 
@@ -160,11 +160,11 @@ for path in "$APP_DIR/manage.py" "$VENV_DIR/bin/pip" "$VENV_DIR/bin/python" "$EN
     }
 done
 
-echo "Скачиваю версию $SOURCE_REF из Sam4015/KeenWEBPANEL..."
+echo "Скачиваю версию $SOURCE_REF из Sam4015/KeenPanel..."
 if [[ "$SOURCE_REF" == "main" ]]; then
-    SOURCE_ARCHIVE_URL="https://github.com/Sam4015/KeenWEBPANEL/archive/refs/heads/main.tar.gz"
+    SOURCE_ARCHIVE_URL="https://github.com/Sam4015/KeenPanel/archive/refs/heads/main.tar.gz"
 else
-    SOURCE_ARCHIVE_URL="https://github.com/Sam4015/KeenWEBPANEL/archive/${SOURCE_REF}.tar.gz"
+    SOURCE_ARCHIVE_URL="https://github.com/Sam4015/KeenPanel/archive/${SOURCE_REF}.tar.gz"
 fi
 curl --fail --location --silent --show-error \
     "$SOURCE_ARCHIVE_URL" \
@@ -174,7 +174,7 @@ tar -xzf "$TMP_DIR/source.tar.gz" -C "$TMP_DIR/source" --strip-components=1
 
 for path in "$TMP_DIR/source/manage.py" "$TMP_DIR/source/requirements.txt" "$TMP_DIR/source/panel"; do
     [[ -e "$path" ]] || {
-        echo "Скачанный архив не похож на KeenWEBPANEL." >&2
+        echo "Скачанный архив не похож на KeenPanel." >&2
         exit 1
     }
 done

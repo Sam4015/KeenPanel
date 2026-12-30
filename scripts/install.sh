@@ -40,7 +40,7 @@ if [[ $EUID -ne 0 ]]; then
     exit 1
 fi
 if [[ ! -f "$SOURCE_DIR/manage.py" || ! -f "$SOURCE_DIR/requirements.txt" || ! -d "$SOURCE_DIR/panel" ]]; then
-    echo "Исходники проекта не найдены. Запустите скрипт из корня KeenWEBPANEL." >&2
+    echo "Исходники проекта не найдены. Запустите скрипт из корня KeenPanel." >&2
     exit 1
 fi
 for path in "$APP_DIR" "$ENV_FILE" "$DATA_DIR" "$NGINX_SITE" /etc/nginx/sites-enabled/keenetic-webpanel /etc/keen-wg /usr/local/lib/keen-wg /etc/nginx/conf.d/keen-wg-apps.conf \
