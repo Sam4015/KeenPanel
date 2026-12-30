@@ -49,10 +49,25 @@ def link(left, right, name, addr, remote):
         run(*ns, "ip", "link", "set", dev, "up")
 
 
-def smoke():
+def require_empty_namespace():
     if (os.stat("/proc/self/ns/net") == os.stat("/proc/1/ns/net")
             or run("ip", "-o", "link").count("\n") or "lo:" not in run("ip", "-o", "link")):
         raise RuntimeError("Run in a new empty network namespace")
+
+
+def probe(tool):
+    require_empty_namespace()
+    profile = load("awg2", "deploy/wireguard/awg2.py").profile
+    run("ip", "link", "add", "kp-check", "type", "amneziawg")
+    key = run(tool, "genkey")
+    settings = profile(run(tool, "pubkey", data=key + "\n"))
+    run(tool, "setconf", "kp-check", "/dev/stdin", data=f"[Interface]\nPrivateKey = {key}\n{settings}")
+    if not set(settings.splitlines()).issubset(run(tool, "showconf", "kp-check").splitlines()):
+        raise RuntimeError("Ядро или утилиты не поддерживают параметры AmneziaWG 2.0")
+
+
+def smoke():
+    require_empty_namespace()
     hub = load("hub", "deploy/wireguard/hub.py")
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     cfg = load("config", "panel/wg_config.py")
@@ -331,4 +346,9 @@ def exercise(hub, cfg, clients):
 
 
 if __name__ == "__main__":
-    smoke()
+    if len(sys.argv) == 3 and sys.argv[1] == "--probe":
+        probe(sys.argv[2])
+    elif len(sys.argv) == 1:
+        smoke()
+    else:
+        sys.exit("Usage: wg-smoke.py [--probe /path/to/awg]")

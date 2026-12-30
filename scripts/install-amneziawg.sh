@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 umask 022
 [[ $EUID == 0 ]] || exit 1
-export DEBIAN_FRONTEND=noninteractive
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 kernel=$(uname -r)
 build=$(mktemp -d)
@@ -18,15 +18,31 @@ fetch_source() {
     git -C "$dir" checkout --quiet --detach "$2"
 }
 
-apt-get install -y --no-install-recommends --no-remove git kmod nftables iputils-ping util-linux procps
-command -v systemd-creds >/dev/null || fail "Для хранения ключа хаба нужен systemd-creds."
-python3 -I - "$root" <<'PY'
-import runpy, sys
-from pathlib import Path
-activation = runpy.run_path(str(Path(sys.argv[1]) / 'scripts/activate-hub.py'))
-activation['network_check']('10.77.0.0/24', 51871)
-PY
+# Exercise the same 2.0-only fields as the production hub. Only a temporary
+# device in a fresh namespace is ever passed to setconf.
+probe_awg() {
+    echo "Проверяю поддержку AmneziaWG 2.0 в отдельной тестовой сети…"
+    unshare --net /usr/bin/python3 -I "$root/scripts/wg-smoke.py" --probe "$1" ||
+        fail "Не удалось подтвердить поддержку AmneziaWG 2.0. Действующий VPN не перенастраивался."
+}
 
+command -v systemd-creds >/dev/null || fail "Для хранения ключа хаба нужен systemd-creds."
+tools=0
+for tool in awg awg-quick; do
+    if [[ -x /usr/bin/$tool ]]; then
+        tools=$((tools + 1))
+    elif [[ -e /usr/bin/$tool || -L /usr/bin/$tool ]] || command -v "$tool" >/dev/null; then
+        fail "Обнаружена нестандартная установка $tool. Файлы VPN оставлены без изменений."
+    fi
+done
+(( tools != 1 )) || fail "Найдена только одна из утилит awg и awg-quick. Существующая установка сохранена."
+if [[ -d /sys/module/amneziawg && $tools == 2 ]]; then
+    probe_awg /usr/bin/awg
+fi
+
+apt-get update
+apt-get install -y --no-install-recommends --no-upgrade --no-remove \
+    git ca-certificates curl kmod nftables iputils-ping util-linux procps build-essential
 if ! modinfo -k "$kernel" amneziawg >/dev/null 2>&1 && [[ ! -d /sys/module/amneziawg ]]; then
     apt-get install -y --no-install-recommends --no-remove dkms
     if [[ ! -f "/lib/modules/$kernel/build/Makefile" ]]; then
@@ -49,12 +65,18 @@ if ! modinfo -k "$kernel" amneziawg >/dev/null 2>&1 && [[ ! -d /sys/module/amnez
     fi
     dkms install -m amneziawg -v 1.0.0 -k "$kernel" -j 2
 fi
-modprobe amneziawg || fail "Модуль amneziawg не загрузился. Проверьте поддержку модулей ядра и Secure Boot."
+[[ -d /sys/module/amneziawg ]] || modprobe amneziawg || fail "Модуль amneziawg не загрузился. Проверьте поддержку модулей ядра и Secure Boot."
 
-if [[ ! -x /usr/bin/awg && ! -x /usr/bin/awg-quick ]]; then
+if (( tools == 0 )); then
     fetch_source amneziawg-tools ee0f0a9aa34ff0a0da4b3433b9512781cfe02843
     make -C "$build/amneziawg-tools/src" -j2
-    make -C "$build/amneziawg-tools/src" WITH_WGQUICK=yes install
+    # Do not change the system's VPN config directory or awg-quick units.
+    make -C "$build/amneziawg-tools/src" WITH_WGQUICK=yes DESTDIR="$build/stage" install
+    probe_awg "$build/stage/usr/bin/awg"
+    for tool in awg awg-quick; do
+        [[ ! -e /usr/bin/$tool && ! -L /usr/bin/$tool ]] || fail "Уже существует /usr/bin/$tool."
+        install -m 0755 "$build/stage/usr/bin/$tool" "/usr/bin/$tool"
+    done
 fi
 [[ -x /usr/bin/awg && -x /usr/bin/awg-quick ]] || fail "Проверьте установку awg и awg-quick в /usr/bin."
 echo "Проверяю AmneziaWG 2.0 в изолированной сети…"

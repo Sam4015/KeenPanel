@@ -14,14 +14,23 @@ flock -n 9 || fail "Установка уже выполняется."
 domain=$(sed -n 's/^KEENETIC_HOSTS=//p' /etc/keenetic-webpanel.env)
 [[ "$domain" =~ ^[a-z0-9][a-z0-9.-]+$ ]] || fail "Проверьте домен панели."
 trap 'echo "После устранения ошибки продолжите установку командой sudo bash $app/scripts/finish-install.sh" >&2' ERR
-activate=(/usr/bin/python3 -I "$app/scripts/activate-hub.py" "$domain")
+read -r network port extra < "$pending" || fail "Не найден сохранённый план сети."
+[[ -z "$extra" && "$port" =~ ^[1-9][0-9]{3,4}$ && "$network" =~ ^[0-9.]+/24$ ]] ||
+    fail "Проверьте сохранённую сеть и UDP-порт."
+last=$((port + slots - 1))
+params=(--network "$network" --port "$port")
+planner=(/usr/bin/python3 -I "$app/scripts/install_network.py")
+activate=(/usr/bin/python3 -I "$app/scripts/activate-hub.py" "$domain" "${params[@]}")
 if [[ ! -e "$conf" ]]; then
+    "${planner[@]}" activate "${params[@]}" >/dev/null
     "${activate[@]}" --check
     "${activate[@]}"
 fi
-grep -Fxq "WG_ENDPOINT=$domain" "$conf"
+for setting in "WG_ENDPOINT=$domain" "WG_NETWORK=$network" "WG_PORT=$port"; do
+    grep -Fxq "$setting" "$conf" || fail "Параметры действующего хаба отличаются от плана установки."
+done
 systemctl is-active --quiet keen-wg.service
-echo "Сервер AmneziaWG 2.0 запущен. Для первого клиента нужен порт 51871/UDP."
+echo "Сервер AmneziaWG 2.0 запущен. Для первого клиента нужен порт $port/UDP."
 
 pool=/etc/keen-wg/https
 lib=/usr/local/lib/keen-wg
@@ -53,10 +62,12 @@ if ! grep -q '^WG_PROXY_DOMAIN=' "$conf"; then
     fi
 
     echo "Поддомены доступны. Готовим HTTPS-адреса для приложений."
+    "${planner[@]}" active "${params[@]}" >/dev/null
     install -d -m 0700 "$pool"
     install -m 0700 "$app/scripts/app_certificates.py" "$lib/app_certificates.py"
     install -m 0600 "$app/deploy/wireguard/gateway.nginx" "$lib/gateway.nginx"
     "${certs[@]}" prepare "$domain"
+    "${planner[@]}" active "${params[@]}" >/dev/null
     proxy=("${activate[@]}" --apps-domain "$domain" --cert-name keenpanel-apps-1 --http-origins --lan-slots "$slots")
     "${proxy[@]}" --check
     "${proxy[@]}"
@@ -71,13 +82,14 @@ fi
 grep -Fxq "WG_PROXY_DOMAIN=$domain" "$conf"
 grep -Fxq "WG_LAN_SLOTS=$slots" "$conf"
 if command -v ufw >/dev/null && LC_ALL=C ufw status | grep -q '^Status: active'; then
-    ufw allow 51872:51902/udp comment keen-wg-panel
+    ufw allow "$((port + 1)):$last/udp" comment keen-wg-panel
 fi
 for unit in keenetic-panel.service keenetic-traffic.service keen-wg.service keen-wg-sync.socket \
             keen-wg-refresh.timer keen-wg-check.timer keen-wg-onboard.service keen-wg-proxy.service; do
     systemctl is-active --quiet "$unit"
 done
-test "$(awg show kwg-lan-31 listen-port)" = 51902
+test "$(awg show wg-panel listen-port)" = "$port"
+test "$(awg show "kwg-lan-$((slots - 1))" listen-port)" = "$last"
 unlink "$pending"
 echo "Готово. KeenPanel, AmneziaWG 2.0 и HTTPS-прокси работают на https://$domain"
-echo "Проверьте доступность UDP 51871–51902 у провайдера VPS. Нажмите «Добавить объект» в панели."
+echo "Проверьте доступность UDP $port–$last у провайдера VPS. Нажмите «Добавить объект» в панели."

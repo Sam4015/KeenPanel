@@ -4,6 +4,8 @@ on:
     branches: [develop]
     paths:
       - 'scripts/install*.sh'
+      - 'scripts/install_network.py'
+      - 'scripts/wg-smoke.py'
       - 'scripts/finish-install.sh'
       - 'scripts/activate-hub.py'
       - 'scripts/duckdns_apps.py'
@@ -69,6 +71,10 @@ jobs:
           assert db.execute("select must_change_password from panel_user where username='admin'").fetchone() == (1,)
           PY
   full-install:
+    strategy:
+      fail-fast: false
+      matrix:
+        setup: [clean, existing-vpn]
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -81,8 +87,24 @@ jobs:
           lab=$(mktemp -d)
           app=/opt/keenetic-webpanel
           test ! -e "$app"
+          network=10.77.0.0/24
+          port=51871
+          if [[ "${{ matrix.setup }}" == existing-vpn ]]; then
+              sudo bash scripts/install-amneziawg.sh
+              sudo ip link add awg0 type amneziawg
+              awg genkey | sudo awg set awg0 private-key /dev/stdin listen-port 51902
+              peer=$(awg genkey | awg pubkey)
+              sudo awg set awg0 peer "$peer" allowed-ips 10.77.0.2/32
+              sudo ip address add 10.77.0.1/24 dev awg0
+              sudo ip link set awg0 up
+              public=$(sudo awg show awg0 public-key)
+              sudo docker network create --internal --subnet 10.77.1.0/24 kp-test
+              network=10.77.2.0/24
+              port=51903
+          fi
           cat >"$lab/getent" <<'STUB'
           #!/bin/bash
+          if [[ -n ${KP_WAIT_FOR_DNS:-} && "$2" == *.panel.example.invalid ]]; then exit 2; fi
           if [[ "$1" == ahostsv4 && "$2" == *panel.example.invalid ]]; then
               echo '127.0.0.1 STREAM'
           else
@@ -123,8 +145,24 @@ jobs:
           STUB
           chmod 700 "$lab"/{certbot,getent}
           cp /etc/ssl/certs/ca-certificates.crt "$lab/ca.crt"
-          sudo env PATH="$lab:/usr/sbin:/usr/bin:/sbin:/bin" CURL_CA_BUNDLE="$lab/ca.crt" \
-            bash scripts/install.sh --domain panel.example.invalid </dev/null | sed '/Временный пароль/d'
+          labenv=(sudo env PATH="$lab:/usr/sbin:/usr/bin:/sbin:/bin" CURL_CA_BUNDLE="$lab/ca.crt")
+          if [[ "${{ matrix.setup }}" == existing-vpn ]]; then
+              if "${labenv[@]}" KP_WAIT_FOR_DNS=yes bash scripts/install.sh --domain panel.example.invalid </dev/null |
+                      sed '/Временный пароль/d'; then exit 1; fi
+              sudo grep -Fxq "$network $port" "$app/.finish-install"
+              before=$(sudo awg show wg-panel public-key)
+              "${labenv[@]}" bash "$app/scripts/finish-install.sh" </dev/null
+              test "$before" = "$(sudo awg show wg-panel public-key)"
+              test "$public" = "$(sudo awg show awg0 public-key)"
+              test "$peer" = "$(sudo awg show awg0 peers)"
+              test "$(sudo awg show awg0 listen-port)" = 51902
+              sudo ip -4 route get 10.77.0.2 | grep -F 'dev awg0'
+              sudo docker network inspect kp-test >/dev/null
+          else
+              "${labenv[@]}" bash scripts/install.sh --domain panel.example.invalid </dev/null | sed '/Временный пароль/d'
+          fi
+          sudo grep -Fxq "WG_NETWORK=$network" /etc/keen-wg/panel.env
+          sudo grep -Fxq "WG_PORT=$port" /etc/keen-wg/hub.env
           sudo test ! -e "$app/.finish-install"
           sudo systemctl is-active keen-wg-proxy.service keen-wg-origins.timer
           sudo grep -Fxq 'WG_HTTP_ORIGINS=1' /etc/keen-wg/panel.env
@@ -143,8 +181,8 @@ jobs:
           PY
           sudo dkms status amneziawg | grep installed
           sudo grep -Fxq 'WG_LAN_SLOTS=32' /etc/keen-wg/panel.env
-          test "$(sudo awg show wg-panel listen-port)" = 51871
-          test "$(sudo awg show kwg-lan-31 listen-port)" = 51902
+          test "$(sudo awg show wg-panel listen-port)" = "$port"
+          test "$(sudo awg show kwg-lan-31 listen-port)" = "$((port + 31))"
           key=$(sudo awg show wg-panel public-key)
           sudo bash "$app/scripts/update.sh" --source-ref "$GITHUB_SHA"
           if sudo bash "$app/scripts/uninstall.sh" --check; then exit 1; fi

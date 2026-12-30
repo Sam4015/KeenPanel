@@ -16,7 +16,8 @@ usage() {
 sudo bash scripts/install.sh [--domain panel.example.com] [--email admin@example.com]
 Устанавливает KeenPanel, сервер AmneziaWG 2.0 и HTTPS-прокси приложений.
 Если домен не указан, установщик спросит его. Почта для Certbot необязательна.
-Откройте TCP 80 и 443, UDP 51871–51902. Для приложений настройте DNS *.домен.
+Откройте TCP 80 и 443. Диапазон UDP выбирается автоматически (обычно 51871–51902).
+Для приложений настройте DNS *.домен.
 EOF
 }
 
@@ -67,11 +68,13 @@ if [[ -n "$LE_EMAIL" && ! "$LE_EMAIL" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:spa
     exit 2
 fi
 
-export DEBIAN_FRONTEND=noninteractive
-apt-get update
-apt-get install -y ca-certificates curl iproute2 python3 python3-venv python3-pip build-essential libffi-dev libssl-dev openssl nginx certbot
-
-if ! DOMAIN=$(python3 - "$DOMAIN" <<'PYTHON'
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
+# Minimal images may lack the tools needed for a read-only inventory.
+if [[ ! -x /usr/bin/python3 ]] || ! command -v ip >/dev/null; then
+    apt-get update
+    apt-get install -y --no-upgrade --no-remove python3 iproute2
+fi
+if ! DOMAIN=$(/usr/bin/python3 -I - "$DOMAIN" <<'PYTHON'
 import re, sys
 try:
     name = sys.argv[1].removesuffix(".").encode("idna").decode("ascii").lower()
@@ -91,7 +94,15 @@ if ! getent ahostsv4 "$DOMAIN" >/dev/null; then
     exit 2
 fi
 
+echo "Проверяю сети и порты VPS, включая Docker…"
+planner=(/usr/bin/python3 -I "$SOURCE_DIR/scripts/install_network.py")
+plan=$("${planner[@]}" initial)
+read -r network port <<< "$plan"
+echo "Для KeenPanel выбраны $network и UDP $port–$((port + 31))."
 bash "$SOURCE_DIR/scripts/install-amneziawg.sh"
+apt-get install -y --no-upgrade --no-remove python3-venv python3-pip libffi-dev libssl-dev openssl nginx certbot
+# Recheck after package installation and module tests, before creating panel data.
+"${planner[@]}" verify --network "$network" --port "$port" >/dev/null
 
 id -u "$SERVICE_USER" >/dev/null 2>&1 || useradd --system --home-dir "$APP_DIR" --shell /usr/sbin/nologin "$SERVICE_USER"
 install -d -o root -g root -m 0755 "$APP_DIR"
@@ -215,4 +226,5 @@ echo
 echo "Панель доступна на https://$DOMAIN. При первом входе смените пароль."
 echo "Не публикуйте вывод установщика."
 install -m 0600 /dev/null "$APP_DIR/.finish-install"
+printf '%s %s\n' "$network" "$port" > "$APP_DIR/.finish-install"
 bash "$APP_DIR/scripts/finish-install.sh"
