@@ -7,6 +7,7 @@ import pwd
 import re
 import runpy
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -14,8 +15,9 @@ import time
 
 SOURCE = Path(__file__).resolve().parents[1]
 STANDARD = Path("/opt/keenetic-webpanel")
+LEGACY = Path("/srv/keenetic-router-manager")
 LAYOUTS = {STANDARD: Path("/etc/keenetic-webpanel.env"),
-           Path("/srv/keenetic-router-manager"): Path("/etc/keenetic-panel.env")}
+           LEGACY: Path("/etc/keenetic-panel.env")}
 CONF = Path("/etc/keen-wg")
 LIB = Path("/usr/local/lib/keen-wg")
 UNITS = Path("/etc/systemd/system")
@@ -193,12 +195,30 @@ def release_files(root):
             if p.is_file() and "__pycache__" not in p.parts}
 
 
-def update(hub):
-    app = hub.app
+def check_release_paths(app):
+    trusted(app)
     trusted(app/".venv")
     for name in MANAGED + ["staticfiles"]:
-        if os.path.lexists(app/name):
-            trusted(app/name)
+        path = app/name
+        if not os.path.lexists(path):
+            continue
+        # Older /srv releases retained group-write bits from the source archive.
+        # Only tighten direct root-owned entries under the verified app directory.
+        if app == LEGACY:
+            info = path.lstat()
+            mode = stat.S_IMODE(info.st_mode)
+            directory = name in ("panel", "scripts", "deploy", "staticfiles")
+            if (info.st_uid == info.st_gid == 0 and
+                    ((directory and stat.S_ISDIR(info.st_mode) and mode == 0o775) or
+                     (not directory and stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+                      and mode in (0o664, 0o775)))):
+                path.chmod(mode & ~stat.S_IWGRP)
+        trusted(path)
+
+
+def update(hub):
+    app = hub.app
+    check_release_paths(app)
     # A change in the privileged helper, service layout or origin manager needs
     # an explicit migration. Never silently replace the running hub's contracts.
     for name in ("deploy/wireguard", "deploy/keenetic-traffic.service"):
