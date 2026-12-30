@@ -106,6 +106,14 @@ apt-get install -y --no-upgrade --no-remove python3-venv python3-pip libffi-dev 
 
 id -u "$SERVICE_USER" >/dev/null 2>&1 || useradd --system --home-dir "$APP_DIR" --shell /usr/sbin/nologin "$SERVICE_USER"
 install -d -o root -g root -m 0755 "$APP_DIR"
+# Some hosts grant extra users inherited write permissions under /opt.
+# Only strip the default ACL on the directory we just created.
+python3 -I - "$APP_DIR" <<'PYTHON'
+import os, sys
+acl = "system.posix_acl_default"
+if acl in os.listxattr(sys.argv[1]):
+    os.removexattr(sys.argv[1], acl)
+PYTHON
 tar -C "$SOURCE_DIR" --exclude=.git --exclude=.venv --exclude='.env*' --exclude=__pycache__ --exclude=staticfiles --exclude=work --exclude='*.sqlite3*' -cf - . | tar -C "$APP_DIR" -xf -
 chown -R root:root "$APP_DIR"
 find "$APP_DIR" -type d -exec chmod 0755 {} +
@@ -117,6 +125,7 @@ install -d -o root -g root -m 0755 /var/www/letsencrypt/.well-known/acme-challen
 python3 -m venv "$APP_DIR/.venv"
 "$APP_DIR/.venv/bin/pip" install --upgrade pip
 "$APP_DIR/.venv/bin/pip" install -r "$APP_DIR/requirements.txt"
+chmod -R go-w "$APP_DIR/.venv"
 
 SECRET_KEY="$(openssl rand -hex 48)"
 install -o root -g "$SERVICE_USER" -m 0640 /dev/null "$ENV_FILE"

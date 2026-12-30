@@ -6,6 +6,7 @@ data=/var/lib/keenetic-webpanel/data.sqlite3
 [[ $EUID = 0 && ${1:-} == --github-hosted-lab && -d /home/runner/work ]]
 grep -Fxq 'KEENETIC_HOSTS=panel.example.invalid' /etc/keenetic-webpanel.env
 export CURL_CA_BUNDLE=$3
+stat -c '%n %U %G %a' "$app" "$app"/{.venv,staticfiles,scripts}
 key=$(awg show wg-panel public-key)
 (
     cd "$app"

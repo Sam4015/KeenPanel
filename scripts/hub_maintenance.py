@@ -56,8 +56,9 @@ def active(unit):
 
 
 def trusted(path):
-    require(path.resolve() == path and path.stat().st_uid == 0 and not path.stat().st_mode & 0o022,
-            f"Проверьте путь, владельца и права {path}")
+    info = path.lstat()
+    require(path.resolve() == path and info.st_uid == 0 and not info.st_mode & 0o022,
+            f"Проверьте путь, владельца и права {path} (uid={info.st_uid}, mode={info.st_mode & 0o777:o})")
 
 
 def backup_dir(prefix):
@@ -215,6 +216,8 @@ def update(hub):
     # Keep both releases on the same filesystem for reversible renames.
     with tempfile.TemporaryDirectory(prefix=".release-", dir=app) as folder:
         stage = Path(folder)
+        if "system.posix_acl_default" in os.listxattr(stage):
+            os.removexattr(stage, "system.posix_acl_default")
         stage.chmod(0o711)
         old = stage/"previous"
         old.mkdir()
