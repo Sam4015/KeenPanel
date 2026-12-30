@@ -79,6 +79,9 @@ if (( tools == 0 )); then
     done
 fi
 [[ -x /usr/bin/awg && -x /usr/bin/awg-quick ]] || fail "Проверьте установку awg и awg-quick в /usr/bin."
+# Ubuntu confines awg-quick to this directory. Staging the tools leaves it
+# absent on clean hosts. mkdir -p preserves permissions on existing directories.
+(umask 077; mkdir -p -m 0700 /etc/amnezia/amneziawg)
 echo "Проверяю AmneziaWG 2.0 в изолированной сети…"
 unshare --net /usr/bin/python3 -I "$root/scripts/wg-smoke.py" ||
     fail "Проверка двух тестовых туннелей не прошла. Проверьте поддержку AmneziaWG 2.0 на VPS."
