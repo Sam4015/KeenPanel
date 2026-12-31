@@ -349,7 +349,7 @@ let refreshing = false;
 
 function canRefresh() {
   return !document.hidden && !document.querySelector("dialog[open]") &&
-    !content.querySelector("form[data-dirty], .is-dragging, [data-interface-drag-handle]:focus, " +
+    !content.querySelector("form[data-dirty], .is-dragging, .interface-groups-list[aria-busy], [data-interface-drag-handle]:focus, " +
       "input:focus:not([data-search]), textarea:focus, select:focus, form.check[aria-busy=true]");
 }
 function reveal(element, offset = 0) {
@@ -439,7 +439,7 @@ function bindContent(scope, signal) {
   bindInventory(signal);
   bindChecks(scope, signal);
   bindRouter(signal);
-  bindInterfaces();
+  bindInterfaces(signal);
   bindHealth(signal);
 }
 
@@ -600,7 +600,7 @@ function bindRouter(signal) {
   });
 }
 
-function bindInterfaces() {
+function bindInterfaces(signal) {
   document.querySelectorAll("[data-interface-panel]").forEach(panel=>{
     const toggle=panel.querySelector("[data-hide-inactive-toggle]");
     const status=panel.querySelector("[data-interface-order-status]");
@@ -660,9 +660,6 @@ function bindInterfaces() {
         if(status)status.textContent="Фильтр сохранён";
       }catch(error){if(status)status.textContent="Не удалось сохранить фильтр"}
     }));
-    let dragged=null;
-    let originalOrder="";
-    let changed=false;
     const persistOrder=async()=>{
       if(!endpoint||!status)return;
       status.textContent="Сохраняем порядок…";
@@ -673,47 +670,149 @@ function bindInterfaces() {
         status.textContent="Порядок сохранён";
       }catch(error){status.textContent="Не удалось сохранить порядок"}
     };
-    panel.addEventListener("pointerdown",event=>{
-      if(!event.target.closest("[data-interface-drag-handle]"))return;
-      const row=event.target.closest(".diagnostic-interface");
-      if(!row||row.hidden)return;
-      dragged=row;
-      originalOrder=[...groupList.querySelectorAll(":scope > .diagnostic-interface")].map(item=>item.dataset.interfaceId).join("|");
-      changed=false;
-      row.classList.add("is-dragging");
-      event.target.setPointerCapture?.(event.pointerId);
-      event.preventDefault();
+    if (groupList) bindInterfaceOrder(groupList, persistOrder, signal);
+  });
+}
+
+function bindInterfaceOrder(list, save, signal) {
+  const visible = () => [...list.children].filter(row => row.matches(".diagnostic-interface:not([hidden])"));
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const nav = document.querySelector(".mobile-nav");
+  let drag = null, frame = 0;
+  let saving = Promise.resolve();
+
+  // Commit once on release. Start the settling motion from the actual on-screen
+  // positions, including any neighbours that were still sliding into place.
+  function settle(rows, from, to) {
+    const row = rows[from];
+    const tops = rows.map(item => item.getBoundingClientRect().top);
+    for (const animation of list.getAnimations({subtree:true})) {
+      if (animation.id === "reorder") animation.cancel();
+    }
+    list.classList.remove("is-sorting");
+    row.classList.remove("is-dragging");
+    for (const item of rows) item.style.transform = "";
+    if (to !== from) {
+      list.insertBefore(row, to < from ? rows[to] : rows[to].nextSibling);
+      list.setAttribute("aria-busy", "true");
+      const pending = saving = saving.then(save);
+      pending.then(() => {
+        if (saving === pending) list.removeAttribute("aria-busy");
+      });
+    }
+    if (reduced.matches) return;
+    const deltas = rows.map((item, i) => tops[i] - item.getBoundingClientRect().top);
+    rows.forEach((item, i) => {
+      const delta = deltas[i];
+      if (Math.abs(delta) > .5) item.animate(
+        [{transform:"translateY(" + delta + "px)"}, {transform:"none"}],
+        {id:"reorder", duration:185, easing:"cubic-bezier(.22,.76,.28,1)"}
+      );
     });
-    panel.addEventListener("pointermove",event=>{
-      if(!dragged)return;
-      const target=document.elementFromPoint(event.clientX,event.clientY)?.closest(".diagnostic-interface");
-      if(!target||target===dragged||target.parentElement!==groupList)return;
-      panel.querySelectorAll(".diagnostic-interface.is-drop-target").forEach(row=>row.classList.remove("is-drop-target"));
-      target.classList.add("is-drop-target");
-      const bounds=target.getBoundingClientRect();
-      target.parentElement.insertBefore(dragged,event.clientY<bounds.top+bounds.height/2?target:target.nextSibling);
-      changed=true;
+  }
+
+  function preview() {
+    const {row, rows, from, y, grip} = drag;
+    const bounds = list.getBoundingClientRect();
+    const height = row.offsetHeight, origin = row.offsetTop;
+    const top = Math.max(0, Math.min(y - grip - bounds.top, bounds.height - height));
+    // Compare against layout positions, not the animated rectangles. Project
+    // the other rows into a list with the picked-up row removed.
+    let to = 0;
+    for (const item of rows) {
+      if (item === row) continue;
+      const middle = item.offsetTop + item.offsetHeight / 2 - (item.offsetTop > origin ? height : 0);
+      if (top < middle) break;
+      to++;
+    }
+    row.style.transform = "translateY(" + (top - origin) + "px)";
+    if (drag.to === to && drag.height === height) return;
+    drag.to = to;
+    drag.height = height;
+    rows.forEach((item, i) => {
+      if (item === row) return;
+      const shift = i >= to && i < from ? height : i > from && i <= to ? -height : 0;
+      item.style.transform = shift ? "translateY(" + shift + "px)" : "";
     });
-    const finishDrag=()=>{
-      if(!dragged)return;
-      const currentOrder=[...groupList.querySelectorAll(":scope > .diagnostic-interface")].map(item=>item.dataset.interfaceId).join("|");
-      dragged.classList.remove("is-dragging");
-      panel.querySelectorAll(".diagnostic-interface.is-drop-target").forEach(row=>row.classList.remove("is-drop-target"));
-      dragged=null;
-      if(changed&&currentOrder!==originalOrder)persistOrder();
-    };
-    panel.addEventListener("pointerup",finishDrag);
-    panel.addEventListener("pointercancel",finishDrag);
-    panel.querySelectorAll(".diagnostic-interface").forEach(row=>row.addEventListener("keydown",event=>{
-      if(!event.target.matches("[data-interface-drag-handle]"))return;
-      if(event.key!=="ArrowUp"&&event.key!=="ArrowDown")return;
-      event.preventDefault();
-      const sibling=event.key==="ArrowUp"?row.previousElementSibling:row.nextElementSibling;
-      if(!sibling)return;
-      groupList.insertBefore(row,event.key==="ArrowUp"?sibling: sibling.nextSibling);
-      event.target.focus();
-      persistOrder();
-    }));
+  }
+
+  function move(time) {
+    frame = 0;
+    const {y, last} = drag;
+    const bottom = innerHeight - (nav?.offsetHeight || 0);
+    const edge = 56;
+    const overflow = y < edge ? y - edge : Math.max(0, y - bottom + edge);
+    drag.last = time;
+    if (overflow) {
+      const bounds = list.getBoundingClientRect();
+      const remaining = overflow < 0 ? -bounds.top : bounds.bottom - bottom;
+      const speed = Math.min(1, Math.abs(overflow) / edge);
+      const step = Math.min(remaining, speed * Math.min(time - last || 16, 32) * .75);
+      if (step > 0) {
+        const before = scrollY;
+        window.scrollBy(0, Math.sign(overflow) * step);
+        if (before !== scrollY) frame = requestAnimationFrame(move);
+      }
+    }
+    preview();
+  }
+
+  function finish(commit) {
+    if (!drag) return;
+    cancelAnimationFrame(frame);
+    frame = 0;
+    const {rows, from, to, pointerId} = drag;
+    drag = null;
+    if (list.hasPointerCapture(pointerId)) list.releasePointerCapture(pointerId);
+    settle(rows, from, commit ? to : from);
+  }
+
+  list.addEventListener("pointerdown", event => {
+    if (drag || !event.isPrimary || event.button !== 0 || !event.target.closest("[data-interface-drag-handle]")) return;
+    const row = event.target.closest(".diagnostic-interface");
+    const rows = visible(), from = rows.indexOf(row);
+    if (from < 0 || rows.length < 2) return;
+    event.preventDefault();
+    list.setPointerCapture(event.pointerId);
+    const grip = event.clientY - row.getBoundingClientRect().top;
+    drag = {rows, row, from, to:from, pointerId:event.pointerId, grip, y:event.clientY};
+    row.getAnimations().filter(a => a.id === "reorder").forEach(a => a.cancel());
+    list.classList.add("is-sorting");
+    row.classList.add("is-dragging");
+    preview();
+  });
+  list.addEventListener("pointermove", event => {
+    if (event.pointerId !== drag?.pointerId) return;
+    drag.y = event.clientY;
+    if (!frame) frame = requestAnimationFrame(move);
+  });
+  list.addEventListener("pointerup", event => {
+    if (event.pointerId !== drag?.pointerId) return;
+    drag.y = event.clientY;
+    preview();
+    finish(true);
+  });
+  for (const type of ["pointercancel", "lostpointercapture"]) {
+    list.addEventListener(type, event => {
+      if (event.pointerId === drag?.pointerId) finish(false);
+    });
+  }
+  window.addEventListener("scroll", () => {
+    if (drag && !frame) preview();
+  }, {signal, passive:true});
+  window.addEventListener("blur", () => finish(false), {signal});
+  window.addEventListener("keydown", event => {
+    if (event.key === "Escape") finish(false);
+  }, {signal});
+  list.addEventListener("keydown", event => {
+    if (drag || !event.target.matches("[data-interface-drag-handle]")) return;
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    event.preventDefault();
+    const rows = visible(), from = rows.indexOf(event.target.closest(".diagnostic-interface"));
+    const to = from + (event.key === "ArrowUp" ? -1 : 1);
+    if (!rows[to]) return;
+    settle(rows, from, to);
+    event.target.focus();
   });
 }
 

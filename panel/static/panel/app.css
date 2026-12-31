@@ -185,8 +185,18 @@ details[open]>summary>svg:last-child { transform:rotate(90deg) }
 .diagnostic-interface-name { flex:1 }
 .interface-type-label { width:22%; color:var(--muted) }
 .interface-uptime { font-size:12px; max-width:30%; text-align:right }
-.is-dragging { opacity:.6 }
-.is-drop-target { box-shadow:0 -2px var(--blue) }
+.interface-groups-list { position:relative; isolation:isolate; overflow-anchor:none }
+.interface-groups-list.is-sorting { cursor:grabbing; user-select:none; -webkit-user-select:none }
+.is-sorting .diagnostic-interface { pointer-events:none }
+.diagnostic-interface.is-dragging {
+  position:relative; z-index:1; background:var(--surface); border-radius:10px;
+  box-shadow:0 6px 18px #07162833, 0 0 0 1px var(--edge);
+}
+.is-dragging .interface-drag-handle { color:var(--blue) }
+@media (prefers-reduced-motion:no-preference) {
+  .diagnostic-interface { transition:box-shadow 145ms var(--ease-out), border-radius 145ms var(--ease-out) }
+  .is-sorting .diagnostic-interface:not(.is-dragging) { transition:transform 185ms var(--ease-out) }
+}
 .diagnostic-interface:focus-visible { border-radius:6px }
 
 /* Forms, account and dialogs */

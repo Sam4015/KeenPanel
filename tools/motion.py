@@ -19,8 +19,15 @@ class MotionTests(StaticLiveServerTestCase):
         record(owner.pk, "login", "Вход в роутер", read=True)
         self.client.force_login(owner)
         router = Router.objects.create(name="Дом", owner=owner)
-        Connection.objects.create(router=router, method="direct", name="Home",
-                                  endpoint="https://router.invalid", status="online")
+        interfaces = [
+            {"type": "Wireguard", "name": f"wg{i}", "status_key": "offline" if i == 1 else "online",
+             "description": "Очень длинное название сетевого интерфейса" if i == 2 else f"VPN {i}"}
+            for i in range(12)
+        ]
+        self.connection = Connection.objects.create(
+            router=router, interfaces_data=interfaces, hide_inactive_interfaces=True, method="direct", name="Home",
+            endpoint="https://router.invalid", status="online",
+        )
         Router.objects.create(name="Офис", owner=owner)
         self.cookie = dict(name=settings.SESSION_COOKIE_NAME, value=self.client.session.session_key,
                            url=self.live_server_url)
@@ -29,8 +36,8 @@ class MotionTests(StaticLiveServerTestCase):
         self.addCleanup(self.browser.close)
         self.errors = []
 
-    def page(self, width, reduced=False):
-        page = self.browser.new_page(viewport={"width": width, "height": 800}, service_workers="block",
+    def page(self, width, reduced=False, touch=False):
+        page = self.browser.new_page(viewport={"width": width, "height": 800}, service_workers="block", has_touch=touch,
                                      reduced_motion="reduce" if reduced else "no-preference")
         page.context.add_cookies([self.cookie])
         page.on("pageerror", lambda error: self.errors.append(str(error)))
@@ -48,6 +55,81 @@ class MotionTests(StaticLiveServerTestCase):
         """)
         page.goto(self.live_server_url + "/")
         return page
+
+    def open_interfaces(self, page):
+        connection = self.connection
+        page.route("**/interfaces/traffic/", lambda route: route.abort())
+        page.goto(f"{self.live_server_url}/routers/{connection.router_id}/?interfaces={connection.pk}#network")
+        page.locator(".interface-groups-list").evaluate("el => el.scrollIntoView()")
+        page.wait_for_function("!document.activeViewTransition")
+
+    def test_drag_interfaces(self):
+        for width in (390, 1280):
+            with self.subTest(width=width):
+                page = self.page(width, touch=width == 390)
+                self.open_interfaces(page)
+                rows = page.locator(".diagnostic-interface:not([hidden])")
+                first = page.locator('[data-interface-id="Wireguard::wg0"]')
+                handle = first.locator("[data-interface-drag-handle]")
+                expect(handle).to_be_visible()
+                box = handle.bounding_box()
+                x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+                distance = rows.nth(1).bounding_box()["height"]
+                requests = []
+                page.on("request", lambda r: requests.append(r.url) if r.url.endswith("/interfaces/order/") else None)
+                if width == 390:
+                    session = page.context.new_cdp_session(page)
+
+                    def touch(kind, top=None):
+                        session.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints":
+                                     [] if top is None else [{"x": x, "y": top}]})
+
+                    touch("touchStart", y)
+                    touch("touchMove", y + distance * .8)
+                else:
+                    page.mouse.move(x, y)
+                    page.mouse.down()
+                    page.mouse.move(x, y + distance * .8)
+                expect(page.locator(".is-dragging")).to_have_attribute("data-interface-id", "Wireguard::wg0")
+                expect(rows.nth(1)).to_have_css("transition-property", "transform")
+                page.wait_for_function("document.querySelectorAll('.diagnostic-interface:not([hidden])')[1].style.transform")
+                self.assertAlmostEqual(handle.bounding_box()["y"], box["y"] + distance * .8, delta=2)
+                self.assertEqual(requests, [])
+                if width == 390:
+                    touch("touchEnd")
+                else:
+                    page.mouse.up()
+                expect(page.locator("[data-interface-order-status]")).to_have_text("Порядок сохранён")
+                self.assertEqual(len(requests), 1)
+                page.reload()
+                expect(rows.nth(1)).to_have_attribute("data-interface-id", "Wireguard::wg0")
+                expect(page.locator('[data-interface-id="Wireguard::wg1"][hidden]')).to_have_count(1)
+                handle.press("ArrowUp")
+                expect(rows.first).to_have_attribute("data-interface-id", "Wireguard::wg0")
+                expect(handle).to_be_focused()
+                expect(page.locator(".interface-groups-list")).not_to_have_attribute("aria-busy", "true")
+                self.assertEqual(len(requests), 2)
+                page.close()
+        self.assertFalse(self.errors)
+
+    def test_cancel_interface_drag_while_scrolling(self):
+        page = self.page(390, reduced=True)
+        self.open_interfaces(page)
+        rows = page.locator(".diagnostic-interface:not([hidden])")
+        handle = rows.first.locator("[data-interface-drag-handle]")
+        handle.hover()
+        start = page.evaluate("scrollY")
+        page.mouse.down()
+        page.mouse.move(48, 725)
+        page.wait_for_function("start => scrollY > start + 40", arg=start)
+        expect(rows.nth(1)).to_have_css("transition-duration", "0s")
+        page.keyboard.press("Escape")
+        page.mouse.up()
+        expect(page.locator(".is-dragging")).to_have_count(0)
+        expect(rows.first).to_have_attribute("data-interface-id", "Wireguard::wg0")
+        expect(page.locator("[data-interface-order-status]")).to_contain_text("Перетаскивайте")
+        self.assertTrue(rows.evaluate_all("rows => rows.every(el => !el.style.transform && !el.getAnimations().length)"))
+        self.assertFalse(self.errors)
 
     def test_one_click_clears_only_the_open_notification_tab(self):
         page = self.page(390)
