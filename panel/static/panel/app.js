@@ -870,7 +870,7 @@ if (bell) {
     const message = node("p", item.text);
     if (item.interface) {
       li.classList.add("interface-event");
-      message.append(node("small", item.source));
+      if (item.source === "RCI") message.append(node("small", item.source));
       if (item.url) {
         const link = node("a");
         link.href = item.url;
@@ -955,6 +955,24 @@ if (bell) {
         if (revision === turn) badge(data.unread);
       }
     } catch { /* Keep the last confirmed count until the next successful poll. */ }
+  }
+  // Older browsers target the dialog itself for clicks on its backdrop.
+  if (!("closedBy" in box)) {
+    const outside = event => {
+      if (event.target !== box) return false;
+      const rect = box.getBoundingClientRect();
+      return event.clientX < rect.left || event.clientX >= rect.right ||
+             event.clientY < rect.top || event.clientY >= rect.bottom;
+    };
+    let startedOutside = false;
+    box.addEventListener("pointerdown", event => {
+      startedOutside = event.isPrimary && event.button === 0 && outside(event);
+    });
+    box.addEventListener("pointercancel", () => { startedOutside = false; });
+    box.addEventListener("click", event => {
+      if (startedOutside && outside(event)) box.close();
+      startedOutside = false;
+    });
   }
   bell.onclick = () => { box.showModal(); switchTab(false); };
   clear.onclick = () => update("clear_all");

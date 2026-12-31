@@ -28,6 +28,19 @@ class EventTests(TestCase):
         self.assertTrue(PanelEvent.objects.filter(owner=self.other).exists())
         self.assertFalse(PanelEvent.objects.filter(pk=old.pk).exists())
 
+    def test_notification_dialog_and_existing_setup_notice(self):
+        message = "Настраиваем Syslog для текущих и новых клиентов."
+        event = record(self.owner.pk, "success", message)
+        page = self.client.get("/clients/", secure=True)
+        self.assertContains(page, 'id="events" closedby="any"')
+        data = self.client.get("/notifications/", secure=True).json()
+        self.assertEqual(data["unread"], 1)
+        self.assertEqual(data["items"][0]["text"],
+                         "Настраиваем мониторинг интерфейсов для текущих и новых клиентов.")
+        event.refresh_from_db()
+        self.assertEqual(event.text, message)
+        self.assertFalse(event.read)
+
     def test_auth_csrf_pagination_and_retention(self):
         client = Client(enforce_csrf_checks=True)
         self.assertEqual(client.get("/notifications/", secure=True).status_code, 302)

@@ -672,7 +672,11 @@ form.check[aria-busy=true] button { color:var(--blue) }
   }
   dialog[data-auto-edit][open],dialog[data-auto-edit][open]::backdrop { transition:none }
   #events { --lift:32px }
-  #events:not([open]) { translate:0 var(--lift) }
+  #events:not([open]), #events:not([open])::backdrop { transition-duration:160ms }
+  #events:not([open]) { translate:0 -7px }
+  @media(max-width:600px) {
+    #events:not([open]) { translate:0 8px }
+  }
   #events[open] { transition-duration:180ms,205ms,205ms,205ms }
   @starting-style { #events[open] { translate:0 var(--lift) } }
   .event-tabs { position:relative; isolation:isolate }

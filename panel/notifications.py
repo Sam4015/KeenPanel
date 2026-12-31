@@ -15,6 +15,7 @@ from .models import PanelEvent, RemovalNotice, RemovalResult
 
 LIMIT = 200
 PAGE = 25
+MONITOR_SETUP = "Настраиваем мониторинг интерфейсов для текущих и новых клиентов."
 
 
 def inbox(owner):
@@ -89,6 +90,9 @@ def event_item(event):
     item = {"id": event.pk, "level": event.level, "text": event.text, "read": event.read,
             "date": timezone.localtime(event.created_at).strftime("%d.%m %H:%M:%S"),
             "url": reverse("router", args=[event.pending.router_id]) if event.pending_id else ""}
+    # Present earlier setup notices consistently without rewriting the journal.
+    if event.text == "Настраиваем Syslog для текущих и новых клиентов.":
+        item["text"] = MONITOR_SETUP
     if event.interface_title:
         item.update(interface=event.interface_title, source="Syslog" if event.state == "syslog" else "RCI")
         if event.interface_connection_id:

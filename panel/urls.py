@@ -901,7 +901,7 @@ def syslog_toggle(request):
             syslog_enabled=enabled):
         WireGuardPeer.objects.filter(router__owner=request.user, deleting=False).update(
             syslog_checked_at=None, syslog_state="", syslog_received_at=None)
-        messages.success(request, "Настраиваем Syslog для текущих и новых клиентов." if enabled else
+        messages.success(request, messages.MONITOR_SETUP if enabled else
                          "Приём отключён. Удаляем адрес панели на доступных роутерах.")
     return redirect("settings")
 
