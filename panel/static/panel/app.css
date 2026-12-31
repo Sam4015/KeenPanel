@@ -672,10 +672,10 @@ form.check[aria-busy=true] button { color:var(--blue) }
   }
   dialog[data-auto-edit][open],dialog[data-auto-edit][open]::backdrop { transition:none }
   #events { --lift:32px }
-  #events:not([open]), #events:not([open])::backdrop { transition-duration:160ms }
-  #events:not([open]) { translate:0 -7px }
+  dialog[closedby="any"]:not([open]), dialog[closedby="any"]:not([open])::backdrop { transition-duration:160ms }
+  dialog[closedby="any"]:not([open]) { translate:0 -7px }
   @media(max-width:600px) {
-    #events:not([open]) { translate:0 8px }
+    dialog[closedby="any"]:not([open]) { translate:0 8px }
   }
   #events[open] { transition-duration:180ms,205ms,205ms,205ms }
   @starting-style { #events[open] { translate:0 var(--lift) } }

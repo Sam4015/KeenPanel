@@ -1,4 +1,4 @@
-<dialog id="client-create-dialog" aria-labelledby="create-title" data-auto-open="{{ client_create_auto_open|yesno:'true,false' }}">
+<dialog id="client-create-dialog" closedby="any" aria-labelledby="create-title" data-auto-open="{{ client_create_auto_open|yesno:'true,false' }}">
   <div class="between"><h2 id="create-title">Новый клиент</h2>
     <button class="square" type="button" aria-label="Закрыть" data-close-client-dialog data-return-to-overview="{% url 'overview' %}"><svg><use href="#i-close"/></svg></button>
   </div>

@@ -250,6 +250,26 @@ function bindFields(scope) {
 
 bindFields(document);
 
+// Older browsers target the dialog itself for clicks on its backdrop.
+for (const box of document.querySelectorAll('dialog[closedby="any"]')) {
+  if ("closedBy" in box) continue;
+  const outside = event => {
+    if (event.target !== box) return false;
+    const rect = box.getBoundingClientRect();
+    return event.clientX < rect.left || event.clientX >= rect.right ||
+           event.clientY < rect.top || event.clientY >= rect.bottom;
+  };
+  let startedOutside = false;
+  box.addEventListener("pointerdown", event => {
+    startedOutside = event.isPrimary && event.button === 0 && outside(event);
+  });
+  box.addEventListener("pointercancel", () => { startedOutside = false; });
+  box.addEventListener("click", event => {
+    if (startedOutside && outside(event)) box.close();
+    startedOutside = false;
+  });
+}
+
 const clientDialog = document.querySelector("#client-create-dialog");
 if (clientDialog) {
   const form = clientDialog.querySelector("[data-create]");
@@ -955,24 +975,6 @@ if (bell) {
         if (revision === turn) badge(data.unread);
       }
     } catch { /* Keep the last confirmed count until the next successful poll. */ }
-  }
-  // Older browsers target the dialog itself for clicks on its backdrop.
-  if (!("closedBy" in box)) {
-    const outside = event => {
-      if (event.target !== box) return false;
-      const rect = box.getBoundingClientRect();
-      return event.clientX < rect.left || event.clientX >= rect.right ||
-             event.clientY < rect.top || event.clientY >= rect.bottom;
-    };
-    let startedOutside = false;
-    box.addEventListener("pointerdown", event => {
-      startedOutside = event.isPrimary && event.button === 0 && outside(event);
-    });
-    box.addEventListener("pointercancel", () => { startedOutside = false; });
-    box.addEventListener("click", event => {
-      if (startedOutside && outside(event)) box.close();
-      startedOutside = false;
-    });
   }
   bell.onclick = () => { box.showModal(); switchTab(false); };
   clear.onclick = () => update("clear_all");

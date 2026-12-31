@@ -112,7 +112,7 @@ class PanelFlowTests(TestCase):
 
         overview = self.client.get("/", secure=True)
         self.assertContains(overview, 'data-open-client-dialog')
-        self.assertContains(overview, 'id="client-create-dialog"')
+        self.assertContains(overview, 'id="client-create-dialog" closedby="any"')
         self.assertContains(overview, 'data-return-to-overview="/"')
         self.assertNotContains(overview, "Авторизация RCI")
         self.assertNotContains(overview, "HTTPS-адрес именно веб-интерфейса")
