@@ -38,7 +38,9 @@ PY
 check_data
 # The installed launcher can read the live environment and must refuse an unconfigured router.
 if result=$(python3 -I "$app/scripts/syslog_trial.py" --owner admin --client maintenance-test 2>&1); then exit 1; fi
-grep -Fq 'Нужен один клиент' <<<"$result"
+grep -Fq 'Не настроен доступ RCI' <<<"$result"
+if grep -Fq 'CalledProcessError' <<<"$result"; then exit 1; fi
+python3 -I "$app/scripts/syslog_trial.py" --owner admin --list | grep -Fq 'maintenance-test'
 if bash scripts/install.sh --domain panel.example.invalid; then exit 1; fi
 # A broken release passes migrations, then fails the actual HTTPS health check.
 lab=$(mktemp -d)

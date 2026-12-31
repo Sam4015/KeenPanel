@@ -11,11 +11,12 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import OperationalError, transaction
 from django.utils import timezone
 
-from panel.interface_events import inventory, observe
-from panel.models import WireGuardPeer
+from panel.interface_events import inventory, observe, resolve
+from panel.management.commands.check_status import normalize_interfaces
+from panel.models import Connection, Router, User, WireGuardPeer
 from panel.wg_acl import RouterRCI
 from panel.wg_onboarding import LoginBusy, login_lock
-from panel.wireguard import network, slot
+from panel.wireguard import HubError, network, slot
 
 PORT = 5514
 DURATION = 600
@@ -23,16 +24,19 @@ DURATION = 600
 # KeeneticOS CLI reference, "interface ... up/down". Accept only a complete
 # interface message, never infer an outage from an arbitrary line or silence.
 MESSAGE = re.compile(
-    r'(?:<[0-9]{1,3}>)?(?:[ -~]{0,180}?\bndm(?:\[[0-9]+\])?:\s+)?'
-    r'Network::Interface::(?:Base|Link):\s+"([^"\r\n]{1,120})":\s+'
-    r'(?:interface|link) is (up|down)\.?', re.I | re.ASCII)
+    r'(?:<[0-9]{1,3}>)?(?:[^\r\n]{0,180}?\bndm(?:\[[0-9]+\])?:\s+)?'
+    r'Network::Interface::(?:Base|Link|Wireguard|Ppp|Ethernet|OpkgTun|Proxy):\s+'
+    r'"(?P<name>[^"\r\n]{1,160})":\s+'
+    r'(?:(?:interface|link) (?:is )?(?P<state>up|down)'
+    r'|"[a-z0-9-]{1,40}" changed "link" layer state "(?P<old>running|pending|disabled)" '
+    r'to "(?P<new>running|pending|disabled)")\.?', re.I | re.ASCII)
 
 
 def parse(packet):
     if not packet or len(packet) > 1024:
         return None
     try:
-        text = packet.rstrip(b"\r\n\0").decode()
+        text = packet.rstrip(b" \t\r\n\0").decode().replace("\t", " ").lstrip(" ")
     except UnicodeError:
         return None
     if not text.isprintable():
@@ -40,24 +44,63 @@ def parse(packet):
     match = MESSAGE.fullmatch(text)
     if not match:
         return None
-    return match[1].casefold(), "online" if match[2].lower() == "up" else "offline"
+    if match["state"]:
+        online = match["state"].lower() == "up"
+    else:
+        # Only the link layer determines connectivity here. IPv4, IPv6 and
+        # configuration state messages can accompany a single link change.
+        online = match["new"].lower() == "running"
+        if online == (match["old"].lower() == "running"):
+            return None
+    return match["name"].strip().casefold(), "online" if online else "offline"
 
 
 def identity(peer):
     return hashlib.sha256(f"{peer.pk}:{peer.router_id}:{peer.public}:{peer.ip}".encode()).hexdigest()
 
 
-def selected(owner, client):
+def clients(owner):
     try:
-        peer = (WireGuardPeer.objects.select_related("router__wireguardlease", "rci")
-                .get(router__owner__username=owner, router__name=client, enabled=True, registered=True,
-                     deleting=False, router__wireguardlease__released_at=None,
-                     router__wireguardlease__isnull=False, rci__isnull=False))
-    except (WireGuardPeer.DoesNotExist, WireGuardPeer.MultipleObjectsReturned):
-        raise CommandError("Нужен один клиент с указанным именем, туннелем и настроенным RCI.") from None
-    if peer.tunnel[0] != "online" or peer.rci.router_id != peer.router_id or not peer.rci.interfaces_at:
-        raise CommandError("Нужны активный туннель и хотя бы одна успешная проверка интерфейсов.")
-    slot(peer.ip)
+        user = User.objects.only("pk").get(username=owner)
+    except User.DoesNotExist:
+        raise CommandError("Учётная запись панели не найдена. Проверьте --owner.") from None
+    return Router.objects.filter(owner=user).select_related("wireguardlease", "wg__rci")
+
+
+def selected(owner, client=None, client_id=None):
+    routers = clients(owner)
+    if client_id is not None and not 0 < client_id < 2**63:
+        raise CommandError("Укажите положительный номер клиента из --list.")
+    # Resolve the router before checking readiness. Never select one of several
+    # namesakes just because its tunnel is currently the only active one.
+    try:
+        router = routers.get(pk=client_id) if client_id is not None else routers.get(name=client)
+    except Router.DoesNotExist:
+        raise CommandError("Клиент не найден у этой учётной записи. Проверьте текущее имя и номер через --list.") from None
+    except Router.MultipleObjectsReturned:
+        raise CommandError("Несколько клиентов с таким именем. Посмотрите --list и укажите --client-id.") from None
+    peer = getattr(router, "wg", None)
+    if not peer:
+        raise CommandError("Для клиента не настроен туннель AmneziaWG.")
+    if peer.deleting:
+        raise CommandError("Идёт удаление туннеля клиента.")
+    if not peer.enabled:
+        raise CommandError("Туннель клиента отключён.")
+    if not peer.registered:
+        raise CommandError("Клиент не зарегистрирован на хабе AmneziaWG.")
+    lease = getattr(router, "wireguardlease", None)
+    if not lease or lease.released_at:
+        raise CommandError("У клиента нет действующего VPN-адреса.")
+    if not getattr(peer, "rci", None) or peer.rci.router_id != router.pk:
+        raise CommandError("Не настроен доступ RCI через AmneziaWG для этого клиента.")
+    if peer.tunnel[0] != "online":
+        raise CommandError(f"Туннель AmneziaWG недоступен. {peer.state}. Проверьте туннель в карточке клиента.")
+    if not peer.rci.interfaces_at:
+        raise CommandError("Нет данных интерфейсов. Нажмите «Проверить сейчас» в карточке клиента.")
+    try:
+        slot(peer.ip)
+    except HubError as error:
+        raise CommandError(str(error)) from None
     return peer
 
 
@@ -78,13 +121,9 @@ def _accept(peer, change, at):
     key, status = change
     rows = connection.interfaces_data
     known = inventory(rows)
-    # Some releases emit the interface alias in place of its RCI ID.
+    key = resolve(rows, key)
     if key not in known:
-        aliases = [str(row.get("rci_id") or "").casefold() for row in rows
-                   if isinstance(row, dict) and str(row.get("name") or "").casefold() == key]
-        if len(aliases) != 1 or aliases[0] not in known:
-            return 0
-        key = aliases[0]
+        return None
     return observe(connection, {key: (known[key][0], status)}, at,
                    previous=(connection.interfaces_at, rows), source="syslog")
 
@@ -134,6 +173,26 @@ def remove_sender(peer, command):
             time.sleep(1)
 
 
+def baseline(peer, api):
+    # A scheduled sample may predate a rename or a reconnect by several hours.
+    # Take one fresh reading in the setup session, never poll on a timer.
+    at = timezone.now()
+    rows = normalize_interfaces(api.request("show/interface"))
+    changes = inventory(rows)
+    if not changes:
+        raise CommandError("RCI не вернул отслеживаемых интерфейсов. Пересылка не включена.")
+    connection = peer.rci
+    with transaction.atomic():
+        updated = Connection.objects.filter(
+            pk=connection.pk, wg_peer=peer, router_id=peer.router_id,
+            interfaces_at=connection.interfaces_at, endpoint=connection.endpoint,
+        ).update(interfaces_at=at, interfaces_data=rows)
+        if not updated or not current(peer):
+            raise CommandError("Данные клиента изменились. Повторите запуск.")
+        observe(connection, changes, at, previous=(connection.interfaces_at, connection.interfaces_data), source="rci")
+    connection.interfaces_at, connection.interfaces_data = at, rows
+
+
 @contextmanager
 def temporary_sender(peer):
     # No 'configuration save': do not persist a trial or unrelated pending edits.
@@ -147,6 +206,7 @@ def temporary_sender(peer):
             api = RouterRCI(peer, purpose="Проба Syslog")
             if servers(api) not in (None, [], {}):
                 raise CommandError("На роутере уже настроен Syslog. Настройки не изменены.")
+            baseline(peer, api)
             armed = True
             api.request("", command)
             if not confirmed(servers(api), target):
@@ -161,10 +221,19 @@ def temporary_sender(peer):
 
 
 def receive(sock, peer, seconds, stopping, report):
-    end = time.monotonic() + seconds
-    packets = events = 0
+    start = time.monotonic()
+    next_report = start + 30
+    packets = candidates = parsed = matched = events = 0
+
+    def summary():
+        return (f"Пакетов {packets}, об интерфейсах {candidates}, распознано состояний {parsed}, "
+                f"сопоставлено {matched}, изменений {events}.")
+
     sock.settimeout(1)
-    while not stopping() and time.monotonic() < end:
+    while not stopping() and (now := time.monotonic()) < start + seconds:
+        if now >= next_report:
+            report(summary())
+            next_report = now + 30
         try:
             packet, (ip, _) = sock.recvfrom(1025)
         except socket.timeout:
@@ -174,10 +243,21 @@ def receive(sock, peer, seconds, stopping, report):
         packets += 1
         if packets == 1:
             report("Получено первое сообщение через AmneziaWG.")
+        if b"network::interface::" in packet.lower():
+            candidates += 1
         change = parse(packet)
-        if change and accept(peer, change, timezone.now()):
-            events += 1
+        if not change:
+            continue
+        parsed += 1
+        count = accept(peer, change, timezone.now())
+        if count is None:
+            continue
+        matched += 1
+        if count:
+            events += count
             report("Изменение записано в «События».")
+    if packets:
+        report(summary())
     return packets, events
 
 
@@ -186,11 +266,21 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--owner", required=True)
-        parser.add_argument("--client", required=True)
+        target = parser.add_mutually_exclusive_group(required=True)
+        target.add_argument("--client")
+        target.add_argument("--client-id", type=int)
+        target.add_argument("--list", action="store_true")
         parser.add_argument("--identity")
 
     def handle(self, *args, **options):
-        peer = selected(options["owner"], options["client"])
+        if options["list"]:
+            rows = clients(options["owner"]).order_by("pk").values_list("pk", "name", "wireguardlease__ip")
+            if not rows:
+                self.stdout.write("У этой учётной записи нет клиентов.")
+            for pk, name, ip in rows:
+                self.stdout.write(f"ID {pk} · {name!r} · {ip or 'без VPN-адреса'}")
+            return
+        peer = selected(options["owner"], options["client"], options["client_id"])
         if not options["identity"]:
             self.stdout.write(json.dumps([peer.ip, identity(peer)]))
             return
@@ -212,6 +302,8 @@ class Command(BaseCommand):
                 sock.bind((str(network()[1]), PORT))
                 with temporary_sender(peer):
                     self.stdout.write("Приём Syslog на 10 минут. Для завершения нажмите Ctrl+C.")
+                    self.stdout.write("Не сохраняйте настройки роутера во время пробы. "
+                                      "Веб-интерфейс может сохранять их автоматически.")
                     packets, events = receive(sock, peer, DURATION, lambda: stopped, self.stdout.write)
         except CommandError:
             raise

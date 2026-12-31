@@ -1,9 +1,11 @@
 from datetime import timedelta
+from io import StringIO
 import json
 import socket
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
+from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
 from django.utils import timezone
@@ -93,8 +95,9 @@ class InterfaceEvents(TestCase):
                                    lambda: len(delivered) == 3, reports.append)
         self.assertEqual(result, (4, 2))
         self.assertNotIn("private", str(reports))
+        self.assertIn("распознано состояний 3, сопоставлено 3, изменений 2", reports[-1])
         self.assertEqual(accept(peer, ("pppoe0", "offline"), before), 0)
-        self.assertEqual(accept(peer, ("unknown", "offline"), timezone.now()), 0)
+        self.assertIsNone(accept(peer, ("unknown", "offline"), timezone.now()))
         self.check(rows(True))
         items = self.client.get("/notifications/", secure=True).json()["items"]
         self.assertEqual([x["text"] for x in items], ["Снова доступен", "Интерфейс недоступен"])
@@ -103,12 +106,93 @@ class InterfaceEvents(TestCase):
         self.check(rows(False, ["PPPoE"]))
         self.assertEqual(PanelEvent.objects.count(), 3)
 
+    def test_description_and_id_share_a_single_state_after_fresh_reading(self):
+        peer = self.peer()
+        api = Mock()
+        api.request.return_value = [{"id": "Wireguard1", "type": "Wireguard", "connected": True,
+                                     "description": "TestTunnel"}]
+        trial.baseline(peer, api)
+        api.request.assert_called_once_with("show/interface")
+        self.assertFalse(PanelEvent.objects.exists())
+        down = 'Dec 31 12:00:00 Роутер ndm:\tNetwork::Interface::Base: "TestTunnel": interface is down.  '
+        up = b'Network::Interface::Wireguard: "Wireguard1": link up.'
+        self.assertEqual(trial.accept(peer, trial.parse(down.encode()), timezone.now()), 1)
+        self.assertEqual(trial.accept(peer, ("wireguard1", "offline"), timezone.now()), 0)
+        self.assertEqual(trial.accept(peer, trial.parse(up), timezone.now()), 1)
+        self.assertEqual(list(PanelEvent.objects.order_by("pk").values_list("level", "interface_title")),
+                         [("warning", "Тест · TestTunnel (Wireguard1)"),
+                          ("success", "Тест · TestTunnel (Wireguard1)")])
+        api.request.assert_called_once()
+
+    def test_ambiguous_description_and_unmonitored_type_ignored(self):
+        peer = self.peer()
+        data = rows(True, ["Wireguard", "Port"])
+        for row in data:
+            row["description"] = "Example"
+        Connection.objects.filter(pk=peer.rci.pk).update(interfaces_data=data)
+        self.assertIsNone(trial.accept(peer, ("example", "offline"), timezone.now()))
+        self.assertIsNone(trial.accept(peer, ("port0", "offline"), timezone.now()))
+        self.assertFalse(PanelEvent.objects.exists())
+
+    def test_trailing_spaces_and_link_layer_notifications(self):
+        peer = self.peer()
+        prefix = b'[I] Jan 01 10:00:00 ndm: Network::Interface::Base: "Wireguard0": '
+        down = prefix + b'interface is down. \r\n'
+        up = prefix + b'interface is up. \x00'
+        restored = prefix + b'"wireguard" changed "link" layer state "pending" to "running". '
+        lost = prefix + b'"wireguard" changed "link" layer state "running" to "pending". '
+        for packet in (restored.replace(b'"link"', b'"ipv6"'), lost.replace(b'"link"', b'"conf"'),
+                       restored.replace(b'"pending"', b'"running"'), up + b'bad'):
+            self.assertIsNone(trial.parse(packet))
+        results = [trial.accept(peer, trial.parse(packet), timezone.now())
+                   for packet in [down, up, restored, lost, restored]]
+        self.assertEqual(results, [1, 1, 0, 1, 1])
+        self.assertEqual(list(PanelEvent.objects.order_by("pk").values_list("level", flat=True)),
+                         ["warning", "success"] * 2)
+
     def test_wrong_source_and_unrelated_packets(self):
         for packet in (DOWN + b"\n" + DOWN, b"\xff", b"x" * 2048, b"Interface down", DOWN + b" extra"):
             self.assertIsNone(trial.parse(packet))
         sock = Mock()
         sock.recvfrom.return_value = (DOWN, ("10.77.0.3", 123))
         self.assertEqual(trial.receive(sock, self.peer(), 2, lambda: sock.recvfrom.called, self.fail), (0, 0))
+
+    def test_renamed_router_and_duplicate_names_use_owner_scoped_id(self):
+        peer = self.peer()
+        self.router.name = "Новый"
+        self.router.save(update_fields=["name"])
+        with self.assertRaisesMessage(CommandError, "текущее имя"):
+            trial.selected("tester", "Тест")
+        Router.objects.create(owner=self.owner, name="Новый")
+        with self.assertRaisesMessage(CommandError, "--client-id"):
+            trial.selected("tester", "Новый")
+        other = User.objects.create_user(username="other")
+        Router.objects.create(owner=other, name="Чужой")
+        with self.assertRaisesMessage(CommandError, "Клиент не найден"):
+            trial.selected("other", client_id=self.router.pk)
+        with self.assertRaisesMessage(CommandError, "--owner"):
+            trial.selected("missing", client_id=self.router.pk)
+        with patch.object(trial, "temporary_sender") as sender:
+            output = StringIO()
+            call_command("interface_syslog", "--owner", "tester", "--list", stdout=output)
+            self.assertIn(f"ID {self.router.pk} · 'Новый' · {peer.ip}", output.getvalue())
+            self.assertNotIn("Чужой", output.getvalue())
+            self.assertNotIn(KEY, output.getvalue())
+            output = StringIO()
+            call_command("interface_syslog", "--owner", "tester", "--client-id", str(self.router.pk), stdout=output)
+            self.assertEqual(json.loads(output.getvalue()), [peer.ip, trial.identity(peer)])
+            sender.assert_not_called()
+
+    def test_specific_reasons_before_contacting_router(self):
+        with self.assertRaisesMessage(CommandError, "не настроен туннель"):
+            trial.selected("tester", "Тест")
+        peer = self.peer()
+        peer.rci.delete()
+        with self.assertRaisesMessage(CommandError, "Не настроен доступ RCI"):
+            trial.selected("tester", "Тест")
+        WireGuardPeer.objects.filter(pk=peer.pk).update(enabled=False)
+        with self.assertRaisesMessage(CommandError, "отключён"):
+            trial.selected("tester", "Тест")
 
     def test_profile_changed(self):
         peer = self.peer()
@@ -129,8 +213,9 @@ class InterfaceEvents(TestCase):
             with self.assertRaises(CommandError), trial.temporary_sender(peer):
                 self.fail()
             request.assert_called_once_with("show/rc/system")
-            for replies, error in (([empty, {}, live, {}, empty], ValueError),
-                                   ([empty, TimeoutError(), {}, empty], TimeoutError)):
+            devices = [{"id": "PPPoE0", "type": "PPPoE", "connected": True}]
+            for replies, error in (([empty, devices, {}, live, {}, empty], ValueError),
+                                   ([empty, devices, TimeoutError(), {}, empty], TimeoutError)):
                 request.reset_mock()
                 request.side_effect = replies
                 with self.assertRaises(error), trial.temporary_sender(peer):

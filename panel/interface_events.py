@@ -18,8 +18,26 @@ def inventory(rows):
         if kind in GROUPS and name:
             key = name.casefold()
             # Ambiguous entries within one snapshot are not evidence of a change.
-            result[key] = (name, row.get("status_key")) if key not in result else None
+            description = str(row.get("description") or "").strip()
+            title = name
+            if description and description.casefold() != key:
+                title = f"{description} ({name})"
+                if len(title) > 137:
+                    title = name
+            result[key] = (title, row.get("status_key")) if key not in result else None
     return {key: value for key, value in result.items() if value}
+
+
+def resolve(rows, label):
+    """Match only a unique known ID or alias, including collisions with untracked types."""
+    matches = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        if any(str(row.get(field) or "").strip().casefold() == label
+               for field in ("rci_id", "name", "description")):
+            matches.append(str(row.get("rci_id") or row.get("name") or "").strip().casefold())
+    return matches[0] if label and len(matches) == 1 else None
 
 
 def observe(connection, changes, at, *, previous, source):

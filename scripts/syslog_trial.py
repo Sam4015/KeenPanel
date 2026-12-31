@@ -50,10 +50,18 @@ def trial(maintenance, args):
     if not account.pw_uid or not account.pw_gid:
         raise RuntimeError("Нужен отдельный пользователь панели.")
     cmd = [hub.app / ".venv/bin/python", "-B", "-u", "manage.py", "interface_syslog",
-           "--owner=" + args.owner, "--client=" + args.client]
+           "--owner=" + args.owner]
     options = dict(cwd=hub.app, user=account.pw_uid, group=account.pw_gid, extra_groups=[],
                    env=dict(hub.variables, PATH=os.environ["PATH"], LC_ALL="C.UTF-8"))
-    ip, token = json.loads(subprocess.check_output(cmd, **options, timeout=20))
+    if args.list:
+        return subprocess.run(cmd + ["--list"], **options, timeout=20).returncode
+    cmd.append(f"--client-id={args.client_id}" if args.client_id is not None else "--client=" + args.client)
+    # Django already wrote a specific error to stderr. Do not misreport a lookup
+    # failure as a firewall problem, or touch nftables before successful selection.
+    probe = subprocess.run(cmd, **options, stdout=subprocess.PIPE, timeout=20)
+    if probe.returncode:
+        return probe.returncode
+    ip, token = json.loads(probe.stdout)
     address = IPv4Address(ip)
     net = runpy.run_path(str(maintenance["LIB"] / "hub.py"))["network"](
         hub.variables.get("WG_NETWORK", "10.77.0.0/24"))
@@ -87,7 +95,10 @@ def trial(maintenance, args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--owner", required=True)
-    parser.add_argument("--client", required=True)
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--client")
+    target.add_argument("--client-id", type=int)
+    target.add_argument("--list", action="store_true")
     args = parser.parse_args()
     if os.getuid() or not sys.flags.isolated:
         raise SystemExit("Используйте sudo /usr/bin/python3 -I")
