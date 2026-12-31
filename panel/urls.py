@@ -29,7 +29,7 @@ from .management.commands.check_status import (
     request_router_reboot,
 )
 from .models import (Connection, LocalApp, PanelLink, RemovalNotice, RemovalResult,
-                     ROUTER_DOMAIN_RE, Router, WireGuardPeer)
+                     ROUTER_DOMAIN_RE, Router, User, WireGuardPeer)
 
 
 def must_rotate(view):
@@ -324,7 +324,7 @@ def router_delete(request, pk):
             peer.apps.all().delete()
             router.connections.filter(wg_peer__isnull=True).delete()
             PanelLink.objects.filter(owner=request.user, router=router).delete()
-            if peer.permits.exists() or (cleanup and hasattr(peer, "rci")):
+            if peer.syslog_target or peer.permits.exists() or (cleanup and hasattr(peer, "rci")):
                 transaction.on_commit(lambda: wg_health.enqueue(wg_firewall.sync_firewalls, peer.pk))
                 return redirect("clients")
     if peer:
@@ -609,7 +609,6 @@ def connection_edit(request, pk, connection_pk):
 @must_rotate
 @require_POST
 @wg_views.serialized
-@transaction.atomic
 def connection_delete(request, pk, connection_pk):
     router = get_object_or_404(Router, owner=request.user, pk=pk)
     connection = get_object_or_404(router.connections, pk=connection_pk)
@@ -624,8 +623,12 @@ def connection_delete(request, pk, connection_pk):
             # The worker needs these credentials until every owned ACL is gone.
             messages.error(request, "Доступ RCI сохранён. Дождитесь отзыва правил панели в разделе «Межсетевой экран».")
             return redirect("router", pk=pk)
-        wg_views.clear_management(peer)
-    connection.delete()
+        from .syslog_monitor import cleanup
+        cleanup(peer)
+    with transaction.atomic():
+        if is_rci:
+            wg_views.clear_management(peer)
+        connection.delete()
     messages.success(request, "Доступ RCI удалён. Туннель AmneziaWG сохранён." if is_rci else
                      f"Подключение «{connection.name}» удалено. Клиент сохранён.")
     return redirect("router", pk=pk)
@@ -887,9 +890,28 @@ def panels(request):
 
 
 @must_rotate
+@require_POST
+@transaction.atomic
+def syslog_toggle(request):
+    value = request.POST.get("enabled")
+    if not settings.WG_ENDPOINT or value not in ("on", "off"):
+        return HttpResponseBadRequest("Проверьте настройку мониторинга.")
+    enabled = value == "on"
+    if User.objects.filter(pk=request.user.pk, syslog_enabled=not enabled).update(
+            syslog_enabled=enabled):
+        WireGuardPeer.objects.filter(router__owner=request.user, deleting=False).update(
+            syslog_checked_at=None, syslog_state="", syslog_received_at=None)
+        messages.success(request, "Настраиваем Syslog для текущих и новых клиентов." if enabled else
+                         "Приём отключён. Удаляем адрес панели на доступных роутерах.")
+    return redirect("settings")
+
+
+@must_rotate
 def settings_view(request):
     context = {}
     if settings.WG_ENDPOINT:
+        from .syslog_monitor import overview
+        context["syslog"] = overview(request.user)
         try:
             context["wg_capacity"] = wireguard.capacity()
         except wireguard.HubError as exc:
@@ -938,5 +960,6 @@ urlpatterns = [
     path("panels/", panels, name="panels"),
     path("panels/edit/", panels_edit, name="panels_edit"),
     path("settings/", settings_view, name="settings"),
+    path("settings/syslog/", syslog_toggle, name="syslog_toggle"),
 ]
 

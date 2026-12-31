@@ -29,7 +29,10 @@ TIMER_UNITS = ("keen-wg-refresh.timer", "keen-wg-check.timer")
 BOOT = ("keen-wg.service", "keen-wg-sync.socket", *TIMER_UNITS)
 # Only install the reviewed helper and units. Do not execute code from the
 # application's working directory with administrator privileges.
+SYSLOG = "keen-wg-syslog.service"
 FILES = {
+    SYSLOG: "d9997e6be6758cb6e98cf9b2e4f098e9b8a5d05cc2b6db0052aecc94c308a201",
+    "syslog_rules.py": "5398db720e204e09e1b4e770585dbda9415c366746a4dd2a249cd3d503613361",
     "awg2.py": "a8be04c8fcdf4314ad476dba9ad737d706d3470acd7f0736699db63ffc2666f8",
     "keen-wg-onboard.service": "3740f952977adc9c5428e9416f8ac74f0e204c88ec1d516d14463be542aea60e",
     "hub.py": "40c4c3701b35999900eebdcaaffa6e78410dab1f83bea72dacb908cb811d65b0",
@@ -111,12 +114,12 @@ def network_check(network, port):
 
 def units(files, user, group, env, app, venv):
     for name, template in files.items():
-        if name in ("hub.py", "awg2.py"):
+        if name in ("hub.py", "awg2.py", "syslog_rules.py"):
             continue
         if name == "keen-wg-sync.socket":
             template = template.replace("SocketGroup=keenetic-webpanel\nSocketMode=0660",
                                         f"SocketUser={user}\nSocketGroup=root\nSocketMode=0600")
-        if name in ("keen-wg-onboard.service", "keen-wg-refresh.service", "keen-wg-check.service", PROXY):
+        if name in (SYSLOG, "keen-wg-onboard.service", "keen-wg-refresh.service", "keen-wg-check.service", PROXY):
             template = (template.replace("User=keenetic-webpanel", f"User={user}" + (f"\nGroup={group}" if group else ""))
                         .replace("/opt/keenetic-webpanel/.venv", str(venv))
                         .replace("/opt/keenetic-webpanel", str(app))
@@ -197,8 +200,8 @@ class Activation:
         if self.restart:
             run("systemctl", "stop", PANEL, check=False)
         if self.loaded:
-            run("systemctl", "disable", "keen-wg-onboard.service", *BOOT, check=False)
-            run("systemctl", "stop", *TIMER_UNITS, "keen-wg-onboard.service", "keen-wg-refresh.service",
+            run("systemctl", "disable", SYSLOG, "keen-wg-onboard.service", *BOOT, check=False)
+            run("systemctl", "stop", *TIMER_UNITS, SYSLOG, "keen-wg-onboard.service", "keen-wg-refresh.service",
                 "keen-wg-check.service", "keen-wg-sync.socket", "keen-wg.service", check=False)
         if self.ufw_port:
             run("ufw", "--force", "delete", "allow", self.ufw_port, check=False)
@@ -450,6 +453,7 @@ def activate(args):
         LIB.mkdir(mode=0o700)
         state.write(LIB / "awg2.py", files["awg2.py"])
         state.write(LIB / "hub.py", files["hub.py"])
+        state.write(LIB / "syslog_rules.py", files["syslog_rules.py"])
         hub_env = f"WG_NETWORK={args.network}\nWG_PORT={args.port}\n"
         state.write(CONF / "hub.env", hub_env)
         state.write(CONF / "panel.env", hub_env + f"WG_ENDPOINT={args.host}\n")
@@ -488,10 +492,10 @@ def activate(args):
         pid = prop("MainPID")
         require(f"WG_ENDPOINT={args.host}".encode() in Path(f"/proc/{pid}/environ").read_bytes().split(b"\0"),
                 "Панель не получила настройки хаба.")
-        run("systemctl", "enable", *BOOT, "keen-wg-onboard.service")
+        run("systemctl", "enable", *BOOT, SYSLOG, "keen-wg-onboard.service")
         require(Path(f"/proc/{pid}").stat().st_uid == pwd.getpwnam(user).pw_uid,
                 "Не удалось подтвердить смену пользователя панели.")
-        run("systemctl", "start", *TIMER_UNITS, *state.timers, "keen-wg-onboard.service")
+        run("systemctl", "start", *TIMER_UNITS, *state.timers, SYSLOG, "keen-wg-onboard.service")
     except BaseException:
         state.rollback()
         raise

@@ -85,7 +85,7 @@ if command -v ufw >/dev/null && LC_ALL=C ufw status | grep -q '^Status: active';
     ufw allow "$((port + 1)):$last/udp" comment keen-wg-panel
 fi
 for unit in keenetic-panel.service keenetic-traffic.service keen-wg.service keen-wg-sync.socket \
-            keen-wg-refresh.timer keen-wg-check.timer keen-wg-onboard.service keen-wg-proxy.service; do
+            keen-wg-refresh.timer keen-wg-check.timer keen-wg-onboard.service keen-wg-syslog.service keen-wg-proxy.service; do
     systemctl is-active --quiet "$unit"
 done
 test "$(awg show wg-panel listen-port)" = "$port"

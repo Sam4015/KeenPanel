@@ -44,12 +44,26 @@ python3 -I "$app/scripts/syslog_trial.py" --owner admin --list | grep -Fq 'maint
 if bash scripts/install.sh --domain panel.example.invalid; then exit 1; fi
 # A broken release passes migrations, then fails the actual HTTPS health check.
 lab=$(mktemp -d)
+# Exercise migration from an installation without the optional receiver,
+# including rollback after the service has already been installed.
+unit=/etc/systemd/system/keen-wg-syslog.service
+helper=/usr/local/lib/keen-wg/syslog_rules.py
+check_receiver() {
+    systemctl is-active --quiet keen-wg-syslog
+    test "$(systemctl show -p User --value keen-wg-syslog)" = keenetic-webpanel
+    test "$(nft list chain inet keen_wg_panel input | grep -c 'keenpanel-syslog-v1')" = 32
+}
+check_receiver
+systemctl disable --now keen-wg-syslog
+mv "$unit" "$helper" "$lab/"
+systemctl daemon-reload
+if nft list chain inet keen_wg_panel input | grep -q 'keenpanel-syslog-v1'; then exit 1; fi
 cp -r panel scripts deploy manage.py settings.py wsgi.py requirements.txt "$lab/"
 sed -i 's/KeenPanel<\/title>/Broken<\/title>/' "$lab/panel/templates/panel/base.html"
 cat > "$lab/panel/migrations/9999_rollback_probe.py" <<'PY'
 from django.db import migrations
 class Migration(migrations.Migration):
-    dependencies = [('panel', '0037_interface_events')]
+    dependencies = [('panel', '0038_syslog_monitor')]
     operations = [migrations.RunSQL("CREATE TABLE rollback_probe (id INTEGER)")]
 PY
 if python3 -I "$lab/scripts/hub_maintenance.py" update > "$lab/result" 2>&1; then exit 1; fi
@@ -57,10 +71,12 @@ cat "$lab/result"
 grep -Fq 'Applying panel.9999_rollback_probe... OK' "$lab/result"
 grep -Fq 'Предыдущая версия работает.' "$lab/result"
 test ! -e "$app/panel/migrations/9999_rollback_probe.py"
+test ! -e "$unit" && test ! -e "$helper"
 check_data
 echo '/* old release */' >>"$app/panel/static/panel/app.css"
 echo '/* old release */' >>"$app/staticfiles/panel/app.css"
 bash "$app/scripts/update.sh" --source-ref "$2"
+check_receiver
 cmp panel/static/panel/app.css "$app/staticfiles/panel/app.css"
 cmp panel/static/panel/app.css "$app/panel/static/panel/app.css"
 pid=$(systemctl show -p MainPID --value keenetic-panel)

@@ -207,6 +207,9 @@ dialog .form-card { margin:14px 0 }
 .client-settings .text-btn { justify-content:flex-start; width:100%; border-radius:0 }
 .client-settings :is(a,summary,.text-btn)::after { content:"›"; font-size:19px; margin-left:auto; color:var(--blue) }
 .client-settings details[open]>summary::after { transform:rotate(90deg) }
+.syslog-settings .login-toggle { min-height:44px; text-align:left }
+.syslog-settings .between { gap:3px 12px; overflow-wrap:anywhere; border-top:1px solid var(--line) }
+.syslog-settings .action-fold { font-size:14px }
 .login-toggle { justify-content:space-between; width:100%; font-weight:600 }
 .login-toggle span { display:flex; background:var(--muted); width:40px; padding:3px; border-radius:20px; flex:none }
 .login-toggle span::after { content:""; width:18px; height:18px; background:white; border-radius:50% }

@@ -194,6 +194,11 @@ def action(request, pk, operation):
                 response["Content-Disposition"] = content_disposition_header(True, router.wg_filename)
                 return response
         else:
+            if operation == "delete":
+                peer = get_object_or_404(WireGuardPeer, router=router)
+                if not peer.deleting and not peer.firewall_enabled and not peer.permits.exists():
+                    from .syslog_monitor import cleanup
+                    cleanup(peer)
             synchronize(router, operation)
         messages.success(request, "AmneziaWG удалён с сервера. Клиент сохранён. Удалите старый профиль на Keenetic."
                          if operation == "delete" else "Состояние AmneziaWG обновлено.")

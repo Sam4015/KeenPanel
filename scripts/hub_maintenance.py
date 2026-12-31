@@ -30,6 +30,7 @@ PANEL = "keenetic-panel.service"
 HUB = "keen-wg.service"
 SOCKET = "keen-wg-sync.socket"
 PROXY = "keen-wg-proxy.service"
+SYSLOG = "keen-wg-syslog.service"
 WORKERS = [PANEL, "keenetic-traffic.service", "keen-wg-onboard.service"]
 TIMERS = ["keenetic-check-status.timer", "keenetic-check-panels.timer",
           "keen-wg-refresh.timer", "keen-wg-check.timer"]
@@ -113,6 +114,25 @@ def database(path, *dest):
     return set(run("runuser", "-u", USER, "--", "/usr/bin/python3", "-I", "-c", SQL, path, *dest).split())
 
 
+def syslog_files(app, env):
+    activation = runpy.run_path(str(SOURCE / "scripts/activate-hub.py"))
+    files = activation["installed_files"](SOURCE, {name: activation["FILES"][name]
+                                                  for name in (SYSLOG, "syslog_rules.py")})
+    units = dict(activation["units"](files, USER, USER, str(env), app, app/".venv"))
+    return {LIB/"syslog_rules.py": files["syslog_rules.py"], UNITS/SYSLOG: units[UNITS/SYSLOG]}
+
+
+def add_syslog_service(hub, created):
+    for path, content in syslog_files(hub.app, hub.env).items():
+        with path.open("x") as stream:
+            created.append(path)
+            stream.write(content)
+        path.chmod(0o644 if path.parent == UNITS else 0o600)
+    run("systemctl", "daemon-reload")
+    run("systemctl", "enable", SYSLOG)
+    hub.workers.append(SYSLOG)
+
+
 class Hub:
     def __init__(self):
         self.app = Path(prop(PANEL, "WorkingDirectory"))
@@ -144,6 +164,16 @@ class Hub:
             trusted(LIB/name)
             require((LIB/name).read_bytes() == (SOURCE/"deploy/wireguard"/name).read_bytes(),
                     "Изменился системный компонент хаба. Нужен отдельный перенос.")
+        if os.path.lexists(UNITS/SYSLOG):
+            for path, content in syslog_files(self.app, self.env).items():
+                trusted(path)
+                require(path.read_text() == content, f"Изменён файл {path}.")
+            require(prop(SYSLOG, "FragmentPath") == str(UNITS/SYSLOG) and not prop(SYSLOG, "DropInPaths"),
+                    "Проверьте службу Syslog.")
+            self.workers.append(SYSLOG)
+        else:
+            require(not os.path.lexists(LIB/"syslog_rules.py") and not prop(SYSLOG, "FragmentPath")
+                    and not prop(SYSLOG, "DropInPaths"), "Найдена другая служба Syslog.")
         self.state = self.snapshot()
         require(all(active(u) for u in [HUB, SOCKET, *self.workers]), "Проверьте службы KeenPanel.")
 
@@ -236,7 +266,7 @@ def update(hub):
     files = release_files(SOURCE)
     assets = {Path("staticfiles")/p.relative_to("panel/static"): v for p, v in files.items()
               if p.is_relative_to("panel/static")}
-    if (installed == migrations and release_files(app) == files and
+    if (SYSLOG in hub.workers and installed == migrations and release_files(app) == files and
             all((app/p).is_file() and (app/p).read_bytes() == v for p, v in assets.items())):
         hub.healthy()
         print("KeenPanel уже обновлена. Службы и HTTPS работают.")
@@ -268,6 +298,7 @@ def update(hub):
         scratch.mkdir()
         shutil.chown(scratch, USER, USER)
         original, trial = scratch/"original", scratch/"trial"
+        created = []
         swapped = []
         changed_db = False
         dependencies = (app/"requirements.txt").read_bytes() != (stage/"requirements.txt").read_bytes()
@@ -303,12 +334,22 @@ def update(hub):
                 changed_db = True
                 database(trial, DB)
             hub.manage(app, DB, "migrate", "--check")
+            if SYSLOG not in hub.workers:
+                add_syslog_service(hub, created)
             hub.resume()
             hub.healthy()
         except BaseException:
             print("Возвращаю предыдущую версию.", flush=True)
             if swapped:
                 hub.pause()
+                if created:
+                    if SYSLOG in hub.workers:
+                        hub.workers.remove(SYSLOG)
+                    if UNITS/SYSLOG in created:
+                        subprocess.run(["systemctl", "disable", SYSLOG], check=False)
+                    for path in reversed(created):
+                        path.unlink()
+                    run("systemctl", "daemon-reload")
                 if changed_db:
                     database(original, DB)
                 for name in reversed(swapped):

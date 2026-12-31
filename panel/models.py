@@ -30,6 +30,7 @@ def validate_domain(value):
 
 class User(AbstractUser):
     must_change_password = models.BooleanField(default=False)
+    syslog_enabled = models.BooleanField(default=False, editable=False)
 
 
 class RouterCertificate(models.Model):
@@ -109,6 +110,11 @@ class WireGuardPeer(models.Model):
     registered = models.BooleanField(default=False)
     deleting = models.BooleanField(default=False, editable=False)
     keep_certificate = models.BooleanField(default=False, editable=False)
+    # Only a destination added by this panel is eligible for automatic removal.
+    syslog_target = models.CharField(max_length=32, blank=True, editable=False)
+    syslog_state = models.CharField(max_length=16, blank=True, editable=False)
+    syslog_checked_at = models.DateTimeField(null=True, editable=False)
+    syslog_received_at = models.DateTimeField(null=True, editable=False)
     profile_cleanup = models.CharField(max_length=16, choices=RemovalResult.choices, blank=True, editable=False)
     firewall_http = models.BooleanField(default=False, editable=False)
     firewall_enabled = models.BooleanField(default=False)

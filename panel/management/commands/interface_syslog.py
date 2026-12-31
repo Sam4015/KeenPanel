@@ -104,17 +104,18 @@ def selected(owner, client=None, client_id=None):
     return peer
 
 
-def current(peer):
+def current(peer, *, continuous=False):
     return WireGuardPeer.objects.filter(
         pk=peer.pk, public=peer.public, router_id=peer.router_id, enabled=True,
         deleting=False, registered=True, router__wireguardlease__ip=peer.ip,
         router__wireguardlease__released_at=None, rci__pk=peer.rci.pk, rci__router_id=peer.router_id,
-        rci__endpoint=peer.rci.endpoint, router__owner_id=peer.router.owner_id).exists()
+        rci__endpoint=peer.rci.endpoint, router__owner_id=peer.router.owner_id,
+        **({"router__owner__syslog_enabled": True} if continuous else {})).exists()
 
 
 @transaction.atomic
-def _accept(peer, change, at):
-    if not current(peer):
+def _accept(peer, change, at, continuous):
+    if not current(peer, continuous=continuous):
         raise CommandError("Профиль клиента изменился. Приём остановлен.")
     connection = peer.rci
     connection.refresh_from_db(fields=["interfaces_data", "interfaces_at"])
@@ -128,10 +129,10 @@ def _accept(peer, change, at):
                    previous=(connection.interfaces_at, rows), source="syslog")
 
 
-def accept(peer, change, at):
+def accept(peer, change, at, *, continuous=False):
     for attempt in range(4):
         try:
-            return _accept(peer, change, at)
+            return _accept(peer, change, at, continuous)
         except OperationalError as error:
             if "locked" not in str(error).lower() or attempt == 3:
                 raise
@@ -281,6 +282,8 @@ class Command(BaseCommand):
                 self.stdout.write(f"ID {pk} · {name!r} · {ip or 'без VPN-адреса'}")
             return
         peer = selected(options["owner"], options["client"], options["client_id"])
+        if peer.router.owner.syslog_enabled or peer.syslog_target:
+            raise CommandError("Постоянный мониторинг включён или ещё отключается. Проверьте раздел «Настройки».")
         if not options["identity"]:
             self.stdout.write(json.dumps([peer.ip, identity(peer)]))
             return

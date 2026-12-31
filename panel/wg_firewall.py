@@ -142,6 +142,9 @@ def sync_firewalls(peer_id=None, *, due_before=None, queue_only=False, checked_s
                         # An in-flight setup must never reactivate a pending deletion.
                         WireGuardPeer.objects.filter(pk=pk).update(firewall_enabled=False)
                         peer.firewall_enabled = False
+                    if peer.deleting and peer.syslog_target:
+                        from .syslog_monitor import cleanup
+                        cleanup(peer)
                     # Give the first RCI cleanup a chance, then let the scheduled
                     # worker finish a confirmed deletion if the tunnel is down.
                     if (queue_only and peer.deleting and peer.firewall_checked_at

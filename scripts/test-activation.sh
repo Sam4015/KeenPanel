@@ -34,7 +34,7 @@ UNIT
 for task in status panels; do
     printf '[Service]\nEnvironmentFile=%s\nExecStart=/usr/bin/true\n' "$envfile" >"/etc/systemd/system/keenetic-check-$task.service"
 done
-for unit in keen-wg keen-wg-onboard keen-wg-sync@ keen-wg-refresh keen-wg-check keen-wg-proxy; do
+for unit in keen-wg keen-wg-syslog keen-wg-onboard keen-wg-sync@ keen-wg-refresh keen-wg-check keen-wg-proxy; do
     dir="/run/systemd/system/$unit.service.d"
     mkdir -p "$dir"
     printf '[Service]\nNetworkNamespacePath=/run/netns/keen-ci\n' >"$dir/20-lab.conf"

@@ -1,0 +1,22 @@
+[Unit]
+Description=KeenPanel interface events over AmneziaWG
+After=keen-wg.service keenetic-panel.service
+PartOf=keen-wg.service keenetic-panel.service
+Requires=keen-wg.service
+
+[Service]
+User=keenetic-webpanel
+WorkingDirectory=/opt/keenetic-webpanel
+EnvironmentFile=/etc/keenetic-webpanel.env
+ExecStartPre=!/usr/bin/python3 -I -B /usr/local/lib/keen-wg/syslog_rules.py start
+ExecStart=/opt/keenetic-webpanel/.venv/bin/python -B manage.py wg_syslog
+ExecStopPost=!/usr/bin/python3 -I -B /usr/local/lib/keen-wg/syslog_rules.py stop
+CapabilityBoundingSet=CAP_NET_ADMIN
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=45
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=keenetic-panel.service
