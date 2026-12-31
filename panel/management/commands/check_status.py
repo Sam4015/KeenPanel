@@ -19,6 +19,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
 
+from panel.interface_events import save_check
 from panel.models import Connection, WireGuardPeer
 from panel.wireguard import HubError
 from panel.wg_onboarding import LoginBusy, login_lock, next_check
@@ -652,6 +653,7 @@ def refresh_connection(connection, *, manual_https=False, scheduled=False, sampl
 def _refresh(connection, manual_https, paired_name=None, *, scheduled=False, sample_network=False):
     checked_session = {}
     was_retrying = bool(connection.wg_retry_at)
+    previous_interfaces = connection.interfaces_at, connection.interfaces_data
     previous_check = connection.checked_at
     previous_status = connection.status
     was_online = previous_status == Connection.Status.ONLINE
@@ -679,7 +681,7 @@ def _refresh(connection, manual_https, paired_name=None, *, scheduled=False, sam
                                      wg_retry_at=connection.wg_retry_at, wg_ssh_once="",
                                      checked_at=previous_check, wg_ssh_result=connection.wg_ssh_result,
                                      wg_peer__enabled=True, wg_peer__registered=True)
-        updated = current.update(**fields)
+        updated = save_check(connection, current, fields, previous_interfaces)
         if updated:
             for field in ("wg_setup_started", "wg_retry_at", "wg_retries", "wg_ssh_once"):
                 if field in fields:
@@ -701,8 +703,9 @@ def _refresh(connection, manual_https, paired_name=None, *, scheduled=False, sam
             from panel.wg_firewall import pending
             pending(connection.wg_peer)
     else:
-        connection.save(update_fields=list(fields))
-        updated = True
+        current = Connection.objects.filter(pk=connection.pk, router_id=connection.router_id,
+                                            endpoint=connection.endpoint, wg_peer__isnull=True)
+        updated = save_check(connection, current, fields, previous_interfaces)
     if (scheduled or sample_network) and updated and checked_session:
         from panel.traffic import identity, scheduled_sample
         opener = checked_session["opener"]

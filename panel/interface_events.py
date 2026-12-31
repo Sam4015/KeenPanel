@@ -1,0 +1,75 @@
+"""One transition stream per router, independent of the notification inbox."""
+from django.db import transaction
+
+from .models import Connection, InterfaceSnapshot, Router
+from .notifications import record
+
+GROUPS = {"gigabitethernet", "xgigabitethernet", "opkgtun", "proxy", "wireguard", "pppoe"}
+
+
+def inventory(rows):
+    """Match stable RCI IDs, never a user-editable description or list position."""
+    result = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        kind = str(row.get("type") or "").strip().casefold()
+        name = str(row.get("rci_id") or row.get("name") or "").strip()
+        if kind in GROUPS and name:
+            key = name.casefold()
+            # Ambiguous entries within one snapshot are not evidence of a change.
+            result[key] = (name, row.get("status_key")) if key not in result else None
+    return {key: value for key, value in result.items() if value}
+
+
+def observe(connection, changes, at, *, previous, source):
+    """Called in the same transaction as the accepted check or Syslog datagram."""
+    if not changes:
+        return
+    router = Router.objects.select_for_update().get(pk=connection.router_id)
+    snapshot, new = InterfaceSnapshot.objects.select_for_update().get_or_create(router=router)
+    states = snapshot.states
+    if new:
+        # Seed existing installations from the most recent prior RCI snapshot.
+        when, rows = previous
+        other = (router.connections.exclude(pk=connection.pk).filter(interfaces_at__isnull=False)
+                 .order_by("-interfaces_at").values_list("interfaces_at", "interfaces_data").first())
+        if other and (not when or other[0] > when):
+            when, rows = other
+        if when:
+            states.update({key: [status, when.timestamp()] for key, (_, status) in inventory(rows).items()
+                           if status in ("online", "offline")})
+
+    stamp = at.timestamp()
+    emitted = 0
+    for key, (name, status) in changes.items():
+        old, seen = states.get(key, (None, 0))
+        if status not in ("online", "offline") or stamp <= seen:
+            continue
+        states[key] = [status, stamp]
+        if old is None or old == status:
+            continue
+        emitted += 1
+        online = status == "online"
+        record(router.owner_id, "success" if online else "warning",
+               "Снова доступен" if online else "Интерфейс недоступен",
+               interface_title=f"{router.name} · {name}", interface_connection=connection,
+               state=source, created_at=at)
+    # Bound stale entries if the router is repeatedly reconfigured.
+    if len(states) > 512:
+        snapshot.states = dict(sorted(states.items(), key=lambda pair: pair[1][1])[-512:])
+    snapshot.save(update_fields=["states"])
+    return emitted
+
+
+@transaction.atomic
+def save_check(connection, current, fields, previous):
+    """Keep the original conditional update; rejected or stale checks emit nothing."""
+    if "interfaces_at" in fields:
+        from django.db.models import Q
+        current = current.filter(Q(interfaces_at__isnull=True) | Q(interfaces_at__lte=fields["interfaces_at"]))
+    updated = current.update(**fields)
+    if updated and "interfaces_data" in fields and fields.get("status") == Connection.Status.ONLINE:
+        observe(connection, inventory(fields["interfaces_data"]), fields["interfaces_at"],
+                previous=previous, source="rci")
+    return updated

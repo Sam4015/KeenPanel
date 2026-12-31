@@ -580,6 +580,14 @@ h1:has(> .count) { display:flex; align-items:center; gap:10px }
 .event p { margin:4px 0 0 }
 .event a { display:inline-block; margin-top:6px }
 .event .square { align-self:center; font-size:18px; color:var(--blue); width:36px }
+.interface-event>span { border-radius:10px }
+.interface-event a { color:var(--text); margin:0; overflow-wrap:anywhere }
+.interface-event a:hover { color:var(--blue) }
+.interface-event strong { font-size:14px }
+.interface-event time { margin-left:auto }
+.interface-event p { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:baseline; color:var(--red); font-weight:600 }
+.interface-event.success p { color:var(--green) }
+.interface-event p small { margin:0; font-size:11px }
 @media(max-width:600px) {
   #events { inset:auto 0 0; width:100%; padding-bottom:env(safe-area-inset-bottom); max-height:93dvh; border-radius:20px 20px 0 0 }
   .event { padding-left:12px; gap:9px }

@@ -133,32 +133,16 @@ class Snapshot:
         return digest, bool(links)
 
 
-class RouterACL:
-    def __init__(self, peer, *, opener=None):
+class RouterRCI:
+    """Bounded RCI requests over the peer's configured management channel."""
+    def __init__(self, peer, *, purpose, opener=None):
         url = router_endpoint(peer)
         if not url or (url.scheme == "http" and not peer.firewall_http):
             raise FirewallError("Настройте HTTPS RCI или подтвердите HTTP внутри AmneziaWG.")
         self.base = peer.rci.endpoint + "/rci/"
-        self.opener = opener or connection_opener(peer.rci, purpose=(
-            "Отзыв правил при удалении" if peer.deleting else "Сверка правил межсетевого экрана"))
-        records = _interface_records(self.request("show/interface"))
-        devices = []
-        self.addresses = []
-        for record in records:
-            try:
-                address = str(IPv4Interface(str(record.get("address"))).ip)
-            except ValueError:
-                continue
-            self.addresses.append(address)
-            if address == peer.ip:
-                devices.append(record.get("id") or record.get("interface-name") or record.get("interface_name"))
-        if (len(devices) != 1 or not isinstance(devices[0], str)
-                or not re.fullmatch(r"Wireguard[0-9]{1,5}", devices[0], re.I | re.ASCII)):
-            raise FirewallError("Не найден единственный интерфейс AmneziaWG с VPN IP роутера.")
-        self.device = devices[0]
+        self.opener = opener or connection_opener(peer.rci, purpose=purpose)
         self.management = (url.hostname, url.port)
         self.peer = peer
-        self.state = self.snapshot()
 
     def request(self, path, command=None):
         return self.exchange(path, {"parse": command} if command is not None else None)
@@ -176,6 +160,28 @@ class RouterACL:
         if not isinstance(data, (list, dict)) or rejected(data):
             raise FirewallError(INVALID)
         return data
+
+
+class RouterACL(RouterRCI):
+    def __init__(self, peer, *, opener=None):
+        super().__init__(peer, opener=opener, purpose=(
+            "Отзыв правил при удалении" if peer.deleting else "Сверка правил межсетевого экрана"))
+        records = _interface_records(self.request("show/interface"))
+        devices = []
+        self.addresses = []
+        for record in records:
+            try:
+                address = str(IPv4Interface(str(record.get("address"))).ip)
+            except ValueError:
+                continue
+            self.addresses.append(address)
+            if address == peer.ip:
+                devices.append(record.get("id") or record.get("interface-name") or record.get("interface_name"))
+        if (len(devices) != 1 or not isinstance(devices[0], str)
+                or not re.fullmatch(r"Wireguard[0-9]{1,5}", devices[0], re.I | re.ASCII)):
+            raise FirewallError("Не найден единственный интерфейс AmneziaWG с VPN IP роутера.")
+        self.device = devices[0]
+        self.state = self.snapshot()
 
     def snapshot(self):
         rows = self.request("show/rc/access-list")

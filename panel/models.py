@@ -71,6 +71,12 @@ class RemovalResult(models.TextChoices):
     CONFIRMED = "confirmed", "Профиля панели нет в текущей и сохранённой конфигурации Keenetic."
 
 
+class InterfaceSnapshot(models.Model):
+    """Last confirmed interface states shared by all access paths to one router."""
+    router = models.OneToOneField(Router, primary_key=True, on_delete=models.CASCADE)
+    states = models.JSONField(default=dict)
+
+
 class PanelEvent(models.Model):
     """Owner-visible panel activity. A cleared pending row only retains its deduplication key."""
     owner = models.ForeignKey(User, on_delete=models.CASCADE)
@@ -78,6 +84,8 @@ class PanelEvent(models.Model):
     state = models.CharField(max_length=64, blank=True)
     level = models.CharField(max_length=12)
     text = models.CharField(max_length=800)
+    interface_title = models.CharField(max_length=240, blank=True)
+    interface_connection = models.ForeignKey("Connection", null=True, on_delete=models.SET_NULL)
     created_at = models.DateTimeField(default=timezone.now)
     read = models.BooleanField(default=False)
 

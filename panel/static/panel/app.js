@@ -866,9 +866,21 @@ if (bell) {
     li.className = "event " + item.level + (item.read ? "" : " fresh");
     const symbol = node("span", {login:"↗", success:"✓", info:"i", warning:"!", error:"!"}[item.level]);
     symbol.setAttribute("aria-hidden", "true");
-    head.append(node("strong", kinds[item.level]), node("time", item.date));
-    body.append(head, node("p", item.text));
-    if (item.url) {
+    const title = node("strong", item.interface || kinds[item.level]);
+    const message = node("p", item.text);
+    if (item.interface) {
+      li.classList.add("interface-event");
+      message.append(node("small", item.source));
+      if (item.url) {
+        const link = node("a");
+        link.href = item.url;
+        link.append(title);
+        head.append(link);
+      } else head.append(title);
+    } else head.append(title);
+    head.append(node("time", item.date));
+    body.append(head, message);
+    if (item.url && !item.interface) {
       const link = node("a", "Подробности");
       link.href = item.url;
       body.append(link);

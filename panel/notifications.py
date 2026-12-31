@@ -85,6 +85,18 @@ def number(value):
     return int(value) if value.isascii() and value.isdigit() and len(value) <= 18 else 0
 
 
+def event_item(event):
+    item = {"id": event.pk, "level": event.level, "text": event.text, "read": event.read,
+            "date": timezone.localtime(event.created_at).strftime("%d.%m %H:%M:%S"),
+            "url": reverse("router", args=[event.pending.router_id]) if event.pending_id else ""}
+    if event.interface_title:
+        item.update(interface=event.interface_title, source="Syslog" if event.state == "syslog" else "RCI")
+        if event.interface_connection_id:
+            path = reverse("router", args=[event.interface_connection.router_id])
+            item["url"] = f"{path}?interfaces={event.interface_connection_id}#network"
+    return item
+
+
 @never_cache
 @require_http_methods(["GET", "POST"])
 def center(request):
@@ -115,12 +127,9 @@ def center(request):
     before = number(request.GET.get("before", ""))
     if before:
         entries = entries.filter(pk__lt=before)
-    rows = list(entries.select_related("pending").order_by("-pk")[:PAGE + 1])
+    rows = list(entries.select_related("pending", "interface_connection")
+                .only("id", "level", "text", "read", "created_at", "state", "interface_title",
+                      "pending__router_id", "interface_connection__router_id").order_by("-pk")[:PAGE + 1])
     result["more"] = len(rows) > PAGE
-    result["items"] = [
-        {"id": e.pk, "level": e.level, "text": e.text, "read": e.read,
-         "date": timezone.localtime(e.created_at).strftime("%d.%m %H:%M:%S"),
-         "url": reverse("router", args=[e.pending.router_id]) if e.pending_id else ""}
-        for e in rows[:PAGE]
-    ]
+    result["items"] = [event_item(e) for e in rows[:PAGE]]
     return JsonResponse(result)

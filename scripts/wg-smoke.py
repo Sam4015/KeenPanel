@@ -188,6 +188,26 @@ def connected_return_path(hub, clients, net, peers):
     run(*client, "ip", "route", "del", "default", "via", "172.16.0.1")
 
 
+def syslog_probe(clients, net, device):
+    trial = load("syslog_trial", "scripts/syslog_trial.py")
+    endpoint = (str(net[1]), trial.PORT)
+    send = f"import socket; socket.socket(2, 2).sendto(b'trial', {endpoint!r})"
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as receiver:
+        receiver.bind(endpoint)
+        receiver.settimeout(1)
+        with trial.permit(device, net[2], net[1]):
+            for client in reversed(clients):
+                run(*client, "/usr/bin/python3", "-I", "-c", send)
+            data, (ip, _) = receiver.recvfrom(128)
+            assert ip == str(net[2]) and data == b"trial"
+        run(*clients[0], "/usr/bin/python3", "-I", "-c", send)
+        try:
+            receiver.recvfrom(128)
+        except socket.timeout:
+            return
+        raise AssertionError("Unexpected packet outside the one-peer Syslog trial")
+
+
 def isolated_lan(hub, clients, net, key, public, peers):
     """Hold concurrent connections to identical LAN IPs/ports behind one NAT."""
     lan = "192.168.1.1"
@@ -323,6 +343,7 @@ def exercise(hub, cfg, clients):
             run("ping", "-c", "1", "-W", "2", ip)
         assert all(all(stat) for stat in refresh().values())
         assert not run("ip", "route", "show", "default")
+        syslog_probe(clients, net, "wg-panel")
         lan_probe(hub, clients, request["peers"])
         connected_return_path(hub, clients, net, request["peers"])
         # Even if both test clients expand their AllowedIPs, forwarding must fail.

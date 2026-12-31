@@ -36,6 +36,9 @@ with sqlite3.connect(sys.argv[1]) as db:
 PY
 }
 check_data
+# The installed launcher can read the live environment and must refuse an unconfigured router.
+if result=$(python3 -I "$app/scripts/syslog_trial.py" --owner admin --client maintenance-test 2>&1); then exit 1; fi
+grep -Fq 'Нужен один клиент' <<<"$result"
 if bash scripts/install.sh --domain panel.example.invalid; then exit 1; fi
 # A broken release passes migrations, then fails the actual HTTPS health check.
 lab=$(mktemp -d)
@@ -44,7 +47,7 @@ sed -i 's/KeenPanel<\/title>/Broken<\/title>/' "$lab/panel/templates/panel/base.
 cat > "$lab/panel/migrations/9999_rollback_probe.py" <<'PY'
 from django.db import migrations
 class Migration(migrations.Migration):
-    dependencies = [('panel', '0036_proxy_origins')]
+    dependencies = [('panel', '0037_interface_events')]
     operations = [migrations.RunSQL("CREATE TABLE rollback_probe (id INTEGER)")]
 PY
 if python3 -I "$lab/scripts/hub_maintenance.py" update > "$lab/result" 2>&1; then exit 1; fi
