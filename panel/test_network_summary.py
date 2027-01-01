@@ -202,7 +202,8 @@ class NetworkTests(TestCase):
         for i in range(9):
             ts = self.now - (8-i)*net.STEP
             traffic.record(self.c, {key: [1000+i*10, 500+i*5] for key in traffic.interface_map(self.c)}, ts)
-        result = net.dashboard(self.c)
+        with patch.object(net, "time", return_value=self.now):
+            result = net.dashboard(self.c)
         self.assertEqual(result["wan_keys"], keys)
         self.assertEqual(result["wan"]["incoming"], 4*1080)
         self.assertEqual(result["wan"]["outgoing"], 4*540)
@@ -247,11 +248,15 @@ class NetworkTests(TestCase):
         traffic.record(self.c, {WAN: [80, 20], sim: [100, 100]}, self.now-2*net.STEP)
         traffic.record(self.c, {WAN: [5, 1], sim: [120, 110]}, self.now-net.STEP)
         traffic.record(self.c, {WAN: [6, 2], sim: [122, 111]}, self.now)
-        result = net.dashboard(self.c)
+        # Without a network snapshot the chart ends at the current second.
+        with patch.object(net, "time", return_value=self.now):
+            result = net.dashboard(self.c)
         self.assertEqual(result["wan"]["total"], "241 Б")
         self.assertEqual(result["wan_day"], {"total": "135 Б", "partial": True})
         self.assertEqual([p["amount"] for p in result["points"][-3:]], [100, 30, 5])
         self.assertEqual([p["partial"] for p in result["points"][-3:]], [True, True, False])
+        with patch.object(net, "time", return_value=self.now + 1):
+            self.assertTrue(net.dashboard(self.c)["points"][-1]["partial"])
 
     def test_two_pppoe_sessions_do_not_depend_on_the_default_route(self):
         self.c.interfaces_data = normalize_interfaces([UPLINK, dict(UPLINK, name="Second", id="PPPoE1")])
