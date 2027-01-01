@@ -148,7 +148,15 @@
 .net-fold>summary>svg:first-child { width:17px }
 .net-fold>summary>svg:last-child { margin:0 }
 .net-wan .net-fold,.net-lan .net-fold { margin-top:15px; border-top:1px solid var(--line); margin-bottom:calc(-1 * var(--pad)) }
-.net-wan .net-fold[open],.net-lan .net-fold[open] { margin-bottom:0 }
+.net-lan .net-fold[open] { margin-bottom:0 }
+/* The bottom inset belongs to the moving content, even on the first frame. */
+#network > .router-interface-card { padding-bottom:var(--pad) }
+#network > summary:active { scale:none }
+#network.is-folding { overflow:clip }
+/* Skip layout for distant rows until the list is available for scrolling and dragging. */
+#network.is-folding .diagnostic-interface { content-visibility:auto; contain-intrinsic-block-size:auto 90px }
+#network::details-content { block-size:auto; transition:none }
+#network.is-folding::details-content { content-visibility:visible }
 .net-line { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:4px 8px; color:var(--muted); font-weight:400; font-size:12px }
 .net-line strong { color:var(--text); font-weight:650; font-size:14px }
 .net-line b,.net-bytes { color:var(--text); font-weight:600; font-size:13px }

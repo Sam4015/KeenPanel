@@ -132,6 +132,56 @@ class MotionTests(StaticLiveServerTestCase):
         expect(page.locator("[data-traffic-updated]")).to_be_visible()
         self.assertFalse(self.errors)
 
+    def test_network_section_motion(self):
+        page = self.page(390, touch=True)
+        page.goto(f"{self.live_server_url}/routers/{self.connection.router_id}/")
+        page.wait_for_function("!document.activeViewTransition")
+        network = page.locator("#network")
+        network.evaluate("el => el.scrollIntoView()")
+        closed = network.bounding_box()
+        # Sample the visible edge, since the list is several screens tall.
+        sample = """el => {
+            const edge = () => Math.min(innerHeight, el.closest('.net-wan').getBoundingClientRect().bottom);
+            const values = [edge()];
+            el.querySelector('summary').click();
+            const motion = el.getAnimations().find(a => a.effect.getKeyframes()[0].maxHeight);
+            const duration = motion.effect.getTiming().duration;
+            for (const fraction of [0, .25, .5, .75]) {
+                motion.currentTime = duration * fraction;
+                values.push(edge());
+            }
+            motion.finish();
+            return values;
+        }"""
+        for opening in (True, False):
+            before, start, early, mid, late = network.evaluate(sample)
+            self.assertAlmostEqual(before, start, delta=1)
+            if opening:
+                self.assertTrue(start < early < mid < late < 800)
+                expect(network.locator("[data-traffic-updated]")).to_contain_text("Обновлено")
+                self.assertGreater(network.bounding_box()["height"], 800)
+            else:
+                self.assertTrue(start > early > mid > late > closed["y"] + closed["height"])
+                self.assertEqual(network.bounding_box(), closed)
+        # A second tap should reverse in place, without starting from either end.
+        edges = network.evaluate("""el => {
+            const summary = el.querySelector('summary');
+            summary.click();
+            const motion = el.getAnimations().find(a => a.effect.getKeyframes()[0].maxHeight);
+            motion.currentTime = 140;
+            const before = el.offsetHeight;
+            summary.click();
+            return [before, el.offsetHeight];
+        }""")
+        self.assertEqual(*edges)
+        page.wait_for_function("!document.querySelector('#network').classList.contains('is-folding')")
+        self.assertEqual(network.bounding_box(), closed)
+        page.emulate_media(reduced_motion="reduce")
+        network.locator("summary").first.press("Enter")
+        self.assertGreater(network.bounding_box()["height"], 800)
+        self.assertFalse(network.evaluate("el => el.classList.contains('is-folding')"))
+        self.assertFalse(self.errors)
+
     def test_interface_history_motion(self):
         for width, reduced in [(320, False), (390, False), (1280, True)]:
             with self.subTest(width=width):

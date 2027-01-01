@@ -1,6 +1,7 @@
 (() => {
   "use strict";
-  const fmt = (n, digits = 1) => n.toLocaleString("ru-RU", {maximumFractionDigits: digits});
+  const numbers = [1,2].map(maximumFractionDigits => new Intl.NumberFormat("ru-RU", {maximumFractionDigits}));
+  const fmt = (n, digits = 1) => numbers[digits-1].format(n);
   const mbps = n => n > 0 && n < 0.01 ? "<0,01" : fmt(n, n < 10 ? 2 : 1);
   function scaled(n, units) {
     let i = 0;
@@ -9,15 +10,19 @@
   }
   const bytes = n => scaled(n, ["Б", "КБ", "МБ", "ГБ", "ТБ", "ПБ"]);
   const rate = n => scaled(n, ["бит/с", "кбит/с", "Мбит/с", "Гбит/с"]);
+  const day = new Intl.DateTimeFormat("ru-RU", {month:"2-digit", day:"2-digit"});
+  const minute = new Intl.DateTimeFormat("ru-RU", {hour:"2-digit", minute:"2-digit"});
+  const second = new Intl.DateTimeFormat("ru-RU", {hour:"2-digit", minute:"2-digit", second:"2-digit"});
   const stamp = (seconds, period, full = false) => {
     const d = new Date(seconds * 1000);
-    const date = d.toLocaleDateString("ru-RU", {month:"2-digit", day:"2-digit"});
-    const clock = d.toLocaleTimeString("ru-RU", {hour:"2-digit", minute:"2-digit",
-      second: full && period === 300 ? "2-digit" : undefined});
-    return period > 86400 ? date + (full ? " " + clock : "") : clock;
+    if (period > 86400) return day.format(d) + (full ? " " + minute.format(d) : "");
+    return (full && period === 300 ? second : minute).format(d);
   };
 
   const dateTime = t => stamp(t, 604800, true);
+  function setText(element, value) {
+    if (element.textContent !== value) element.textContent = value;
+  }
   function source(totals, stale) {
     if (!totals) return "Нет замера";
     const label = totals.observed ? "Учёт с " + dateTime(totals.started) : "С последнего сброса";
@@ -141,9 +146,39 @@
     });
   }
 
+  function bindNetworkFold(network) {
+    if (!CSS.supports("selector(::details-content)")) return;
+    const summary = network.querySelector("summary");
+    let motion;
+    summary.addEventListener("click", event => {
+      if (event.defaultPrevented || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      if (motion) {
+        motion.reverse();
+        return;
+      }
+      const {top, height} = network.getBoundingClientRect();
+      const closed = summary.getBoundingClientRect().bottom - top;
+      // Only move the visible part of a long list. Release the limit once it is offscreen.
+      const viewport = Math.max(closed + 160, innerHeight - top);
+      const expanded = network.open ? Math.min(height, viewport) : viewport;
+      const limits = [closed + "px", expanded + "px"];
+      network.classList.add("is-folding");
+      motion = network.animate({maxHeight:network.open ? limits.reverse() : limits},
+        {duration:380, easing:"cubic-bezier(.36,.06,.36,1)", fill:"both"});
+      function release() {
+        motion.cancel();
+        network.classList.remove("is-folding");
+        motion = null;
+      }
+      motion.finished.then(release, release);
+    });
+  }
+
   function init(panel) {
     const network = panel.closest("details"), template = panel.querySelector("[data-traffic-template]");
-    if (!template || !network) return;
+    if (!network) return;
+    bindNetworkFold(network);
+    if (!template) return;
     const listStatus = panel.querySelector("[data-traffic-status]");
     const updated = panel.querySelector("[data-traffic-updated]");
     const rows = Array.from(panel.querySelectorAll(".diagnostic-interface"));
@@ -235,14 +270,14 @@
       const fresh = data.online && data.stamp && data.now-data.stamp <= 15;
       const visible = rows.filter(row => !row.hidden);
       const latest = Math.max(0, ...visible.map(row => data.totals[row.dataset.interfaceId]?.updated || 0));
-      updated.textContent = latest ? "Обновлено " + dateTime(latest) : "";
-      listStatus.textContent = !visible.length ? "Все интерфейсы скрыты фильтром" :
-        failed && !open ? "Не удалось обновить статистику." : "";
+      setText(updated, latest ? "Обновлено " + dateTime(latest) : "");
+      setText(listStatus, !visible.length ? "Все интерфейсы скрыты фильтром" :
+        failed && !open ? "Не удалось обновить статистику." : "");
       for (const row of visible) {
         const id = row.dataset.interfaceId, samples = data.live[id] || [], last = samples.at(-1);
         const totals = data.totals[id];
         const total = row.querySelector(".traffic-total");
-        total.querySelector("b").textContent = totals ? bytes(totals.total) : "—";
+        setText(total.querySelector("b"), totals ? bytes(totals.total) : "—");
         total.classList.toggle("muted", !totals?.total);
         const directions = row.querySelector(".traffic-directions");
         // Keep zero counters inside the fold so the button itself never changes height on tap.
@@ -253,13 +288,13 @@
         } else if (directions.parentElement === meta) asof.before(directions);
         directions.hidden = !totals;
         if (totals) {
-          directions.querySelector(".traffic-rx b").textContent = bytes(totals.rx);
-          directions.querySelector(".traffic-tx b").textContent = bytes(totals.tx);
+          setText(directions.querySelector(".traffic-rx b"), bytes(totals.rx));
+          setText(directions.querySelector(".traffic-tx b"), bytes(totals.tx));
         }
         // Only share the timestamp when it actually matches the row's counters.
         const stale = totals && totals.updated < latest;
-        asof.textContent = stale ? "Обновлено " + dateTime(totals.updated) : "";
-        meta.querySelector(".traffic-source").textContent = source(totals, stale);
+        setText(asof, stale ? "Обновлено " + dateTime(totals.updated) : "");
+        setText(meta.querySelector(".traffic-source"), source(totals, stale));
         const live = row.querySelector(".traffic-live");
         live.hidden = !(open && period === 300 && samples.length);
         if (live.hidden) continue;
