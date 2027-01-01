@@ -3,6 +3,7 @@ on:
   push:
     branches: [develop]
     paths:
+      - 'panel/migrations/*.py'
       - 'scripts/install*.sh'
       - 'scripts/install_network.py'
       - 'scripts/wg-smoke.py'
@@ -52,7 +53,8 @@ jobs:
           sudo env PATH="$lab:/usr/sbin:/usr/bin:/sbin:/bin" REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt CURL_CA_BUNDLE="$base/fullchain.pem" \
             bash "$previous/scripts/install.sh" --domain panel.example.invalid --email test@example.invalid \
             | sed '/Временный пароль/d'
-          sudo bash "$app/scripts/update.sh" --source-ref "$GITHUB_SHA"
+          # Use the updater shipped with the new release, as in the README.
+          sudo bash scripts/update.sh --source-ref "$GITHUB_SHA"
           sudo curl -q --cacert "$base/fullchain.pem" --resolve panel.example.invalid:443:127.0.0.1 \
             --retry 5 --retry-delay 1 -fsS https://panel.example.invalid/login/ | grep -F 'KeenPanel</title>'
           sudo systemctl is-active keenetic-traffic.service
@@ -71,6 +73,7 @@ jobs:
           assert (backup/'keenetic-webpanel.env').is_file()
           db = sqlite3.connect(backup/'data/data.sqlite3')
           assert db.execute('pragma quick_check').fetchall() == [('ok',)]
+          assert db.execute("select count(*) from panel_firmwarebatch").fetchone() == (0,)
           assert db.execute("select must_change_password from panel_user where username='admin'").fetchone() == (1,)
           PY
   full-install:

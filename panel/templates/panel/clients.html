@@ -2,9 +2,9 @@
 {% block title %}Клиенты{% endblock %}
 {% block crumb %}Клиенты{% endblock %}
 {% block content %}
-<header class="page-head" data-inventory="{{ inventory_revision }}">
+<header class="page-head" data-inventory="{{ inventory_revision }}" data-fw-revision="{{ fw_revision }}"{% if firmware.batch.due %} data-fw-busy{% endif %}>
   <h1>Клиенты <span class="count">{{ clients|length }}</span></h1>
-  {% if clients %}<label class="search"><svg><use href="#i-search"/></svg><input type="search" aria-label="Поиск клиентов" placeholder="Имя или модель" data-search></label>{% endif %}
+  {% if clients %}<label class="search"><svg><use href="#i-search"/></svg><input type="search" aria-label="Поиск клиентов" placeholder="Имя или модель" data-search{% if request.GET.updates %} data-active-filter="updates"{% endif %}></label>{% endif %}
 </header>
 {% if clients %}
 <div class="client-filters" role="group" aria-label="Фильтр клиентов" hidden>
@@ -12,19 +12,20 @@
   {% for key,label,count in status_filters %}
     {% if count %}<button type="button" data-filter="{{ key }}" class="{{ key }}" aria-pressed="false"><i></i>{{ label }} {{ count }}</button>{% endif %}
   {% endfor %}
-  {% if update_count %}
-    <button type="button" data-filter="updates" aria-pressed="false" aria-label="Доступно обновление KeeneticOS · {{ update_count }}">
+  {% if firmware.show %}
+    <button type="button" data-filter="updates" aria-pressed="false" aria-label="{% if update_count %}Доступно обновление KeeneticOS · {{ update_count }}{% else %}Проверить обновления KeeneticOS{% endif %}" title="Проверка и обновление KeeneticOS">
       <svg><use href="#i-update"/></svg><span>Обновления</span>{{ update_count }}
     </button>
   {% endif %}
 </div>
+{% if firmware.show %}{% include "panel/firmware_tools.html" with batch=firmware.batch %}{% endif %}
 <div role="table" class="client-table" aria-label="Клиенты">
   <div class="table-head" role="row">
     <span role="columnheader">Клиент</span><span role="columnheader">Система</span><span role="columnheader">Приложения</span><span role="columnheader">Действия</span>
   </div>
   {% for item in clients %}
   {% with router=item.router %}
-  <article class="client-row" role="row" data-client="{{ router.name }} {{ item.device_model }}" data-status="{{ item.status }}"{% if item.updates %} data-has-update{% endif %}>
+  <article class="client-row" role="row" data-client="{{ router.name }} {{ item.device_model }}" data-status="{{ item.status }}"{% if item.updates or item.in_progress %} data-has-update{% endif %}>
     <div role="cell">
       <a class="row" href="{% url 'router' router.pk %}" title="Диагностика и управление · {{ router.name }}">
         <span class="client-row-avatar {{ item.status }}" aria-hidden="true">{{ router.name|first|upper }}</span>
@@ -45,7 +46,7 @@
     </div>
     <div role="cell" class="client-system">
       <span title="Версия ОС">{% if item.firmware and not item.firmware.firmware_current %}ОС при проверке{% else %}ОС{% endif %} {{ item.firmware.firmware|default:"—" }}
-        {% if item.updates %}<span class="client-version" title="Есть обновление"><svg><use href="#i-update"/></svg>{{ item.updates.0.firmware_update_version|default:"Обновление" }}</span>{% endif %}
+        {% if item.updates %}<span class="client-version" title="Есть обновление"><svg><use href="#i-update"/></svg>{% firstof item.target.version item.updates.0.firmware_update_version "Обновление" %}</span>{% endif %}
       </span>
       <small title="Время работы">{% if item.uptime %}{% if item.uptime.status == 'online' %}В работе{% else %}Работал{% endif %} {{ item.uptime.uptime_display }}{% else %}Время работы —{% endif %}</small>
     </div>
@@ -56,8 +57,25 @@
         <a class="client-panel-link" target="_blank" rel="noopener noreferrer" href="https://{{ link.domain }}/"><svg><use href="{% if link.kind == 'router' %}#i-router{% else %}#i-globe{% endif %}"/></svg>{{ link.name|default:link.domain }}</a>
       {% endfor %}
       {% if not item.router_links %}{% for route in item.routes %}{% if route.url %}<a class="client-panel-link" target="_blank" rel="noopener noreferrer" href="{{ route.url }}"><svg><use href="#i-router"/></svg>Keenetic · {{ route.label }}</a>{% endif %}{% endfor %}{% endif %}
+      {% if item.target %}
+      <button type="button" class="client-panel-link fw-install" hidden data-fw-install data-scope="{{ router.pk }}"
+        data-approval="{{ item.approval }}" data-name="{{ router.name }}" data-version="{{ item.target.version }}"
+        aria-label="Обновить {{ router.name }} до {{ item.target.version }}"{% if firmware.batch.due %} disabled{% endif %}>
+        <svg><use href="#i-update"/></svg>Обновить
+      </button>
+      {% elif item.updates %}
+      <small hidden data-fw-unavailable>Для установки нужны связь и подтверждённая версия.</small>
+      {% endif %}
     </div>
     <div role="cell" class="row-actions">
+      {% if item.can_check %}
+      <form method="post" class="fw-check" action="{% url 'firmware_batch' %}" hidden>
+        {% csrf_token %}<input type="hidden" name="scope" value="{{ router.pk }}">
+        <button type="submit" class="text-btn" name="action" value="check" title="Проверить обновления KeeneticOS" aria-label="Проверить обновления · {{ router.name }}"{% if firmware.batch.due %} disabled{% endif %}>
+          <svg><use href="#i-reload"/></svg><span class="check-label">Проверить</span>
+        </button>
+      </form>
+      {% endif %}
       {% include "panel/check.html" with origin="clients" connections=item.connections peer=item.peer wg_connection=item.wg_connection %}
       <button class="square" type="button" aria-label="Обслуживание {{ router.name }}" aria-haspopup="dialog" data-modal="manage-{{ router.pk }}"><svg><use href="#i-more"/></svg></button>
       {% include "panel/client_actions.html" %}

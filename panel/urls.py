@@ -9,6 +9,7 @@ from . import network_summary, pwa, traffic, tunnel_history, wg_firewall, wg_hea
 from .wg_transport import router_lan
 from .client_summary import client_summary, connection_state, https_origin, latest
 
+from . import firmware as fw
 from . import notifications as messages
 from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required
@@ -189,9 +190,12 @@ def clients(request):
             "deleting": [pk for pk, _ in pending],
             "paused": [pk for pk, checked in pending if checked],
             "revision": loaded_revision(statuses),
+            **({"firmware": fw.revision(request.user)} if "firmware" in request.GET else {}),
         })
+    fw_revision = fw.revision(request.user)
     routers = active.select_related("wg__rci", "wireguardlease").prefetch_related(
-        "connections", "wg__apps")
+        Prefetch("connections", queryset=Connection.objects.select_related("wg_peer__router__wireguardlease")),
+        "wg__apps")
     client_panels = {}
     for panel in PanelLink.objects.filter(owner=request.user, router__in=routers).select_related("router"):
         client_panels.setdefault(panel.router_id, []).append(panel)
@@ -211,6 +215,7 @@ def clients(request):
         "today": timezone.localdate().strftime("%Y%m%d"),
         "status_filters": [(key, "Нет данных" if key == "unknown" else label, counts[key])
                            for key, label in Connection.Status.choices],
+        "firmware": fw.controls(request.user, clients), "fw_revision": fw_revision,
         "clients": clients, "update_count": sum(bool(item["updates"]) for item in clients),
     })
 
@@ -761,31 +766,26 @@ def _firmware_redirect(request, pk):
 
 @must_rotate
 @require_POST
+@fw.exclusive
 def firmware_check(request, pk, connection_pk):
     connection = get_object_or_404(
         Connection.objects.select_related("router"),
         pk=connection_pk, router_id=pk, router__owner=request.user,
     )
     update = probe_firmware_update(connection)
-    connection.firmware_update_at = timezone.now()
+    fw.save_catalog(connection, update)
     if update is None:
-        connection.firmware_update_available = None
-        connection.firmware_update_version = ""
-        connection.save(update_fields=["firmware_update_available", "firmware_update_version", "firmware_update_at"])
         messages.warning(request, f"Не удалось проверить обновления через подключение «{connection.name}».")
+    elif update["available"]:
+        messages.success(request, f"Доступна KeeneticOS {connection.firmware_update_version} для «{connection.name}».")
     else:
-        connection.firmware_update_available = update["available"]
-        connection.firmware_update_version = update["version"] if update["available"] else ""
-        connection.save(update_fields=["firmware_update_available", "firmware_update_version", "firmware_update_at"])
-        if update["available"]:
-            messages.success(request, f"Доступна KeeneticOS {connection.firmware_update_version} для «{connection.name}».")
-        else:
-            messages.info(request, f"Для «{connection.name}» обновлений нет.")
+        messages.info(request, f"Для «{connection.name}» обновлений нет.")
     return _firmware_redirect(request, pk)
 
 
 @must_rotate
 @require_POST
+@fw.exclusive
 def firmware_update(request, pk, connection_pk):
     connection = get_object_or_404(
         Connection.objects.select_related("router"),
@@ -806,15 +806,14 @@ def firmware_update(request, pk, connection_pk):
         messages.error(request, "Не удалось повторно проверить обновление. Попробуйте позже.")
         return _firmware_redirect(request, pk)
     if not update["available"]:
-        connection.firmware_update_available = False
-        connection.firmware_update_version = ""
-        connection.firmware_update_at = timezone.now()
-        connection.save(update_fields=[
-            "firmware_update_available", "firmware_update_version", "firmware_update_at",
-        ])
+        fw.save_catalog(connection, update)
         messages.info(request, "Роутер сообщил, что обновление больше недоступно.")
         return _firmware_redirect(request, pk)
 
+    if connection.firmware_update_version and update["version"] != connection.firmware_update_version:
+        fw.save_catalog(connection, update)
+        messages.warning(request, "Доступная версия изменилась. Подтвердите установку заново.")
+        return _firmware_redirect(request, pk)
     if request_firmware_update(connection):
         connection.firmware_update_available = None
         connection.firmware_update_version = ""
@@ -830,6 +829,7 @@ def firmware_update(request, pk, connection_pk):
 
 @must_rotate
 @require_POST
+@fw.exclusive
 def router_reboot(request, pk, connection_pk):
     connection = get_object_or_404(
         Connection.objects.select_related("router"),
@@ -956,6 +956,7 @@ urlpatterns = [
     path("routers/<int:pk>/connections/<int:connection_pk>/update/", firmware_update, name="firmware_update"),
     path("routers/<int:pk>/connections/<int:connection_pk>/reboot/", router_reboot, name="router_reboot"),
     path("clients/", clients, name="clients"),
+    path("clients/firmware/", must_rotate(fw.start), name="firmware_batch"),
     path("clients/notices/<int:notice_id>/dismiss/", dismiss_removal, name="dismiss_removal"),
     path("panels/", panels, name="panels"),
     path("panels/edit/", panels_edit, name="panels_edit"),

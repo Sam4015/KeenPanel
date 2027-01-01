@@ -25,10 +25,12 @@ test -n "$client"
 check_data() {
     test "$key" = "$(awg show wg-panel public-key)"
     test "$client" = "$(awg show wg-panel peers)"
+    systemctl is-active --quiet keenetic-traffic.service
     runuser -u keenetic-webpanel -- python3 - "$data" <<'PY'
 import sqlite3, sys
 with sqlite3.connect(sys.argv[1]) as db:
     assert db.execute('pragma quick_check').fetchall() == [('ok',)]
+    assert db.execute("select count(*) from panel_firmwarebatch").fetchone() == (0,)
     assert db.execute("select count(*) from panel_router where name='maintenance-test'").fetchone() == (1,)
     assert db.execute("select count(*) from panel_wireguardlease where router_id is not null").fetchone() == (1,)
     assert db.execute("select count(*) from panel_proxyorigin where target is not null").fetchone() == (20,)
@@ -60,10 +62,17 @@ systemctl daemon-reload
 if nft list chain inet keen_wg_panel input | grep -q 'keenpanel-syslog-v1'; then exit 1; fi
 cp -r panel scripts deploy manage.py settings.py wsgi.py requirements.txt "$lab/"
 sed -i 's/KeenPanel<\/title>/Broken<\/title>/' "$lab/panel/templates/panel/base.html"
-cat > "$lab/panel/migrations/9999_rollback_probe.py" <<'PY'
+# Append the probe to this release's migration graph, without creating a second leaf.
+parent=$(runuser -u keenetic-webpanel -- env KEENETIC_SECRET_KEY=lab-only \
+    "$app/.venv/bin/python" "$app/manage.py" shell -v 0 -c '
+from django.db.migrations.loader import MigrationLoader
+(leaf,) = MigrationLoader(None).graph.leaf_nodes("panel")
+print(leaf[1])')
+[[ "$parent" =~ ^[0-9]{4}_[a-zA-Z0-9_]+$ ]]
+cat > "$lab/panel/migrations/9999_rollback_probe.py" <<PY
 from django.db import migrations
 class Migration(migrations.Migration):
-    dependencies = [('panel', '0038_syslog_monitor')]
+    dependencies = [('panel', '$parent')]
     operations = [migrations.RunSQL("CREATE TABLE rollback_probe (id INTEGER)")]
 PY
 if python3 -I "$lab/scripts/hub_maintenance.py" update > "$lab/result" 2>&1; then exit 1; fi

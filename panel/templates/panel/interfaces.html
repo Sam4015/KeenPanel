@@ -35,7 +35,7 @@
             </summary>
             <div class="interface-switches">
               {% for name in category.names %}
-              <label>{{ name }}<input type="checkbox" role="switch" data-interface-visibility-toggle value="{{ name }}" {% if name not in c.hidden_interface_groups %}checked{% endif %}></label>
+              <div><span>{{ name }}</span><input type="checkbox" role="switch" aria-label="{{ name }}" data-interface-visibility-toggle value="{{ name }}" {% if name not in c.hidden_interface_groups %}checked{% endif %}></div>
               {% endfor %}
             </div>
           </details>

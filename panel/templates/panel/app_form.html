@@ -20,7 +20,7 @@
         </div>
         <button type="submit" class="secondary" name="quick_app" value="{{ item.quick.token }}" aria-label="Добавить {{ item.name }} через AmneziaWG, порт {{ item.quick.port }}"><svg><use href="#i-plus"/></svg>Добавить</button>
         {% if item.quick.consent %}
-          {% include "panel/app_password_switch.html" with consent=item.quick.consent recipient=item.name only %}
+          {% include "panel/app_password_switch.html" with consent=item.quick.consent recipient=item.name kind=item.kind only %}
           <a class="other-login" href="?preset={{ item.kind }}" aria-label="Настроить {{ item.name }}">Другие данные для входа</a>
         {% endif %}
       </form>
@@ -107,7 +107,7 @@
       </fieldset>
     </details>
     {% if form.consent %}
-      {% include "panel/app_password_switch.html" with consent=form.consent checked=form.share recipient=form.name.value only %}
+      {% include "panel/app_password_switch.html" with consent=form.consent checked=form.share recipient=form.name.value kind=preset only %}
     {% elif form.was_shared %}
       <p class="notice warning">Пароль роутера сейчас недоступен. Сохраните ручной вход или проверьте доступ к роутеру.</p>
     {% endif %}

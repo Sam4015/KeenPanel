@@ -1,0 +1,37 @@
+<section class="fw-tools" data-firmware-tools aria-label="Обновления KeeneticOS" hidden>
+  <div class="between wrap">
+    <strong>KeeneticOS</strong>
+    <small>{% if firmware.last %}Последняя проверка {{ firmware.last|date:"d.m H:i" }}{% else %}Проверка раз в сутки{% endif %}</small>
+  </div>
+  <div class="fw-actions">
+    <form method="post" action="{% url 'firmware_batch' %}">
+      {% csrf_token %}<input type="hidden" name="scope" value="all">
+      <button class="secondary wide" name="action" value="check"{% if batch.due or not firmware.can_check %} disabled{% endif %}>
+        <svg><use href="#i-reload"/></svg>Проверить все
+      </button>
+    </form>
+    <button class="primary" type="button" data-fw-install data-scope="all" data-approval="{{ firmware.approval }}"{% if batch.due or not firmware.ready %} disabled{% endif %}>Обновить все · {{ firmware.ready }}</button>
+  </div>
+  <small hidden data-fw-search>Чтобы обновить все роутеры, очистите поиск.</small>
+  {% if not firmware.can_check and not batch.due %}<small>Нет доступных подключений для проверки.</small>{% endif %}
+  {% if batch %}
+    <small role="status"{% if batch.phase == 'stopped' %} class="warning"{% endif %}>
+      {% if not batch.due %}{{ batch.updated|date:"d.m H:i" }} · {% endif %}{% if batch.due and batch.phase != 'check' %}{{ batch.position|add:1 }} из {{ batch.items|length }} · {% endif %}{{ batch.message }}
+    </small>
+  {% endif %}
+</section>
+<dialog id="firmware-confirm" aria-labelledby="fw-title" closedby="any">
+  <div class="client-dialog-head">
+    <h2 id="fw-title">Обновить KeeneticOS?</h2>
+    <button class="dialog-close" type="button" aria-label="Закрыть" data-dismiss>×</button>
+  </div>
+  <ul data-fw-list></ul>
+  <p data-fw-single>На время перезагрузки роутер потеряет связь.</p>
+  <p data-fw-many>Роутеры перезагрузятся по очереди. Во время перезагрузки связь прервётся. При ошибке очередь остановится.</p>
+  <form method="post" class="fw-actions" action="{% url 'firmware_batch' %}">
+    {% csrf_token %}<input type="hidden" name="action" value="install">
+    <input type="hidden" name="scope"><input type="hidden" name="approval">
+    <button type="button" class="secondary" data-dismiss autofocus>Отмена</button>
+    <button class="primary" name="confirm" value="install">Установить</button>
+  </form>
+</dialog>

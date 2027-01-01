@@ -28,11 +28,10 @@
   {% endif %}
   {% if syslog %}
     <section class="card syslog-settings">
-      <form method="post" action="{% url 'syslog_toggle' %}">{% csrf_token %}
+      <form class="switch-row" method="post" action="{% url 'syslog_toggle' %}">{% csrf_token %}
         <input type="hidden" name="enabled" value="{{ user.syslog_enabled|yesno:'off,on' }}">
-        <button class="row login-toggle" role="switch" aria-checked="{{ user.syslog_enabled|yesno:'true,false' }}" aria-describedby="syslog-note" type="submit">
-          Мониторинг интерфейсов<span aria-hidden="true"></span>
-        </button>
+        <span id="syslog-title">Мониторинг интерфейсов</span>
+        <button class="login-toggle" role="switch" aria-labelledby="syslog-title" aria-checked="{{ user.syslog_enabled|yesno:'true,false' }}" aria-describedby="syslog-note" type="submit"></button>
       </form>
       <small id="syslog-note">Текущие и новые клиенты отправляют журнал Syslog через AmneziaWG. В «Событиях» сохраняются только отключения и восстановления интерфейсов.</small>
       {% if syslog.items %}
