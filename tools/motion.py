@@ -10,7 +10,7 @@ from django.test import override_settings
 from django.utils import timezone
 from playwright.sync_api import expect, sync_playwright
 
-from panel import traffic
+from panel import network_summary, traffic
 from panel.models import Connection, Router, User, WireGuardLease, WireGuardPeer
 from panel.notifications import record
 from panel.secrets import encrypt_secret
@@ -244,6 +244,82 @@ class MotionTests(StaticLiveServerTestCase):
                     expect(switch).to_be_checked()
                     switch.press("Space")
                     expect(switch).not_to_be_checked()
+            page.close()
+        self.assertFalse(self.errors)
+
+    def test_device_filters_and_motion(self):
+        names = ["iPad", "iPhone", "Lenovo xiaoxin pro14", "roborock-vacuum", "Tanix w2",
+                 "8c:35:92:57:fb:d8 - Основная - 2026-11-21 18:50", "TCL c7k",
+                 "MacBook Air", "Galaxy A54", "Приставка", "iPhone SE", "Офис"]
+        hosts = [dict(name=name, mac=f"02:00:00:ab:cd:{i:02x}", active=i < 5,
+                      ip=f"192.168.1.{i+10}" if i < 5 else "0.0.0.0",
+                      rssi=-54, band="2.4 GHz" if i == 3 else "5 GHz")
+                 for i, name in enumerate(names)]
+        now = int(time())
+        for i in [2, 3, 4]:
+            hosts[i].update(rxbytes=0, txbytes=0)
+        network_summary.save_snapshot(self.connection, now-3600, network_summary.normalize(hosts, []))
+        for i, count in enumerate([3210000000, 586120, 30880000000], 2):
+            hosts[i]["rxbytes"] = count
+        network_summary.save_snapshot(self.connection, now, network_summary.normalize(hosts, []))
+        for width in (320, 390, 1280):
+            page = self.page(width, reduced=width == 1280, touch=width < 400)
+            page.goto(f"{self.live_server_url}/routers/{self.connection.router_id}/")
+            page.wait_for_function("!document.activeViewTransition")
+            devices = page.locator("#net-devices")
+            summary = devices.locator("summary").first
+            summary.scroll_into_view_if_needed()
+            if width == 390:
+                # Reverse halfway through opening. Neither tap should jump to the end.
+                closed, mid, reverse = devices.evaluate("""el => {
+                    const height = el.offsetHeight;
+                    const head = el.querySelector("summary");
+                    head.click();
+                    const motion = el.getAnimations().find(a => a.effect.getKeyframes()[0].maxHeight);
+                    motion.currentTime = 100;
+                    const mid = el.offsetHeight;
+                    head.click();
+                    return [height, mid, el.offsetHeight];
+                }""")
+                self.assertGreater(mid, closed)
+                self.assertEqual(reverse, mid)
+                expect(devices).to_have_js_property("open", False)
+            summary.press("Enter")
+            rows = devices.locator("#device-list details:not([hidden])")
+            expect(rows).to_have_count(5)
+            more = devices.locator(".device-more")
+            expect(more).to_have_text("Показать ещё 7")
+            more.click()
+            expect(rows).to_have_count(12)
+            page.wait_for_function("!document.querySelector('#device-list').getAnimations().length")
+            self.assertTrue(devices.locator(".net-devices").evaluate(
+                "el => el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1"))
+            more.click()
+            expect(rows).to_have_count(5)
+            devices.locator('[data-device-filter="offline"]').click()
+            devices.locator(".device-filters .square").click()
+            query = devices.get_by_role("searchbox")
+            query.fill("ОФИС")
+            expect(rows).to_have_count(1)
+            expect(rows).to_contain_text("Офис")
+            query.fill("02-00-00-AB-CD-0B")
+            expect(rows).to_have_count(1)
+            query.fill("192.168.1.12")
+            expect(devices.locator(".device-empty")).to_be_visible()
+            devices.locator('[data-device-filter="online"]').click()
+            expect(rows).to_have_count(1)
+            rows.locator("summary").click()
+            expect(rows.locator(".net-meta")).to_contain_text("3,21 ГБ")
+            expect(rows.locator(".net-meta")).to_contain_text("-54 дБм")
+            self.assertTrue(page.evaluate("refreshContent()"))
+            expect(rows).to_have_count(1)
+            expect(query).to_have_value("192.168.1.12")
+            expect(rows).to_have_js_property("open", True)
+            devices.locator(".device-filters .square").click()
+            expect(query).to_be_hidden()
+            expect(rows).to_have_count(5)
+            summary.click()
+            expect(devices).to_have_js_property("open", False)
             page.close()
         self.assertFalse(self.errors)
 

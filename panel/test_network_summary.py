@@ -142,6 +142,9 @@ class NetworkTests(TestCase):
         self.assertEqual(result["media"], [("Кабель", 1)])
         self.assertEqual(result["top"], [])
         self.assertEqual(devices[MAC]["counts"], [0, 0])
+        response = self.client.get(self.path, secure=True)
+        self.assertContains(response, 'data-device-filter="unknown"', count=1)
+        self.assertContains(response, 'data-status="unknown" data-ip=', count=1)
 
     def test_day_chart_and_ranking_are_separate_and_isolated(self):
         other = Connection.objects.create(router=self.router, name="Other")

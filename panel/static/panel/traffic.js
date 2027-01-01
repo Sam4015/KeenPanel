@@ -427,8 +427,114 @@
     }, {once:true});
     if (active()) poll();
   }
+  // Only keep the filter for the lifetime of this card, including a content refresh.
+  const devices = {status:"all", search:false, query:"", expanded:false};
+  function bindDevices(section) {
+    const tools = section.querySelector(".device-tools");
+    const filters = [...tools.querySelectorAll("[data-device-filter]")];
+    const lens = tools.querySelector(".square");
+    const search = tools.querySelector(".search");
+    const input = search.querySelector("input");
+    const list = section.querySelector("#device-list");
+    const empty = list.querySelector(".device-empty");
+    const more = section.querySelector(".device-more");
+    const limit = 5;
+    const rows = [...list.querySelectorAll("details")].map(row => ({
+      row, status:row.dataset.status, ip:row.dataset.ip.toLowerCase(),
+      name:row.querySelector(".device-name").textContent.toLowerCase(),
+      mac:row.dataset.mac.replaceAll(":", "")
+    }));
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+
+    // Measure both ends, including the bottom inset. On a second tap reverse in place.
+    // Keep details open while closing so Safari also paints the last frame.
+    const motions = new WeakMap();
+    section.addEventListener("click", event => {
+      const summary = event.target.closest("summary");
+      if (!summary || event.defaultPrevented || reduced.matches || !section.animate) return;
+      event.preventDefault();
+      const fold = summary.parentElement;
+      const running = motions.get(fold);
+      if (running) {
+        fold.classList.toggle("is-closing");
+        running.reverse();
+        return;
+      }
+      const closing = fold.open;
+      fold.open = true;
+      const {top, height} = fold.getBoundingClientRect();
+      const closed = summary.getBoundingClientRect().bottom - top;
+      const visible = Math.min(height, Math.max(closed + 160, innerHeight - top));
+      const heights = [closed + "px", visible + "px"];
+      fold.classList.toggle("is-closing", closing);
+      const motion = fold.animate({maxHeight:closing ? heights.reverse() : heights, overflow:["clip", "clip"]},
+        {duration:290, easing:"cubic-bezier(.22,.74,.28,1)", fill:"both"});
+      motions.set(fold, motion);
+      motion.onfinish = () => {
+        fold.open = !fold.classList.contains("is-closing");
+        fold.classList.remove("is-closing");
+        motions.delete(fold);
+        motion.cancel();
+      };
+    });
+
+    function render(animate = true) {
+      const term = devices.query.trim().toLowerCase();
+      const macTerm = term.replace(/[:-]/g, "");
+      const before = animate ? list.getBoundingClientRect().height : 0;
+      let total = 0;
+      for (const {row, status, name, ip, mac} of rows) {
+        const match = (devices.status === "all" || status === devices.status) &&
+          (name.includes(term) || ip.includes(term) || (macTerm && mac.includes(macTerm)));
+        if (match) total++;
+        row.hidden = !match || (!devices.expanded && total > limit);
+      }
+      empty.hidden = total !== 0;
+      more.hidden = total <= limit;
+      more.setAttribute("aria-expanded", String(devices.expanded));
+      if (!more.hidden) setText(more.querySelector("span"),
+        devices.expanded ? "Свернуть список" : "Показать ещё " + (total - limit));
+      for (const button of filters) button.setAttribute("aria-pressed", String(button.dataset.deviceFilter === devices.status));
+      lens.setAttribute("aria-expanded", String(devices.search));
+      search.hidden = !devices.search;
+      if (!animate || reduced.matches || !list.animate) return;
+      list.getAnimations().forEach(motion => motion.cancel());
+      const {top, height} = list.getBoundingClientRect();
+      const after = Math.min(height, Math.max(before + 160, innerHeight - top));
+      if (before !== after) list.animate({height:[before + "px", after + "px"], overflow:["clip", "clip"]},
+        {duration:220, easing:"cubic-bezier(.22,.74,.28,1)"});
+    }
+
+    for (const button of filters) button.addEventListener("click", () => {
+      devices.status = button.dataset.deviceFilter;
+      devices.expanded = false;
+      render();
+    });
+    more.addEventListener("click", () => {
+      devices.expanded = !devices.expanded;
+      render();
+    });
+    input.addEventListener("input", () => {
+      devices.query = input.value;
+      devices.expanded = false;
+      render();
+    });
+    lens.addEventListener("click", () => {
+      devices.search = !devices.search;
+      if (!devices.search) devices.query = input.value = "";
+      render();
+      if (devices.search) input.focus();
+    });
+    if (!filters.some(button => button.dataset.deviceFilter === devices.status)) devices.status = "all";
+    input.value = devices.query;
+    tools.hidden = false;
+    render(false);
+  }
+
   let activityOpen = true;
   function mount() {
+    const section = document.getElementById("net-devices");
+    if (section) bindDevices(section);
     document.querySelectorAll("[data-traffic-url]").forEach(init);
     document.querySelectorAll("[data-activity]").forEach(chart => {
       const section = chart.closest("details");
