@@ -203,19 +203,19 @@ dialog .form-card { margin:14px 0 }
 .client-rename-form .row input { margin:0 }
 .client-rename-form .row button { flex:none }
 .client-settings { margin:18px 0; border-radius:14px; padding:0 15px; background:var(--surface) }
-.client-settings :is(a,summary,button) { display:flex; align-items:center; gap:8px; min-height:48px; font-size:14px; padding:9px 0 }
-.client-settings :is(details,a,button) { border-top:1px solid var(--line) }
+.client-settings :is(a,summary,.text-btn,.switch-row) { display:flex; align-items:center; gap:8px; min-height:48px; font-size:14px; padding:9px 0 }
+.client-settings :is(details,a,.text-btn,.switch-row) { border-top:1px solid var(--line) }
 .client-settings>a:first-child,.client-settings>details:first-child { border:0 }
 .client-settings .text-btn { justify-content:flex-start; width:100%; border-radius:0 }
 .client-settings :is(a,summary,.text-btn)::after { content:"›"; font-size:19px; margin-left:auto; color:var(--blue) }
 .client-settings details[open]>summary::after { transform:rotate(90deg) }
-.syslog-settings .login-toggle { min-height:44px; text-align:left }
+.syslog-settings .switch-row { min-height:44px }
 .syslog-settings .between { gap:3px 12px; overflow-wrap:anywhere; border-top:1px solid var(--line) }
 .syslog-settings .action-fold { font-size:14px }
-.login-toggle { justify-content:space-between; width:100%; font-weight:600 }
-.login-toggle span { display:flex; background:var(--muted); width:40px; padding:3px; border-radius:20px; flex:none }
-.login-toggle span::after { content:""; width:18px; height:18px; background:white; border-radius:50% }
-.login-toggle[aria-checked=true] span { background:var(--button); justify-content:flex-end }
+.switch-row { display:flex; align-items:center; justify-content:space-between; gap:10px; font-weight:600 }
+.login-toggle { display:flex; background:var(--muted); width:40px; padding:3px; border-radius:20px; flex:none }
+.login-toggle::after { content:""; width:18px; height:18px; background:white; border-radius:50% }
+.login-toggle[aria-checked=true] { background:var(--button); justify-content:flex-end }
 .split [data-route]:only-child .primary { border-radius:12px }
 .client-addresses { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px }
 .client-addresses > div { background:var(--tint); border-radius:12px; padding:8px 12px; flex:1 1 124px; font-variant-numeric:tabular-nums }
@@ -264,7 +264,7 @@ input:is([type=checkbox],[type=radio]) { width:20px; height:20px; flex:none; mar
 .app-choices .quick-app { flex-wrap:wrap; row-gap:10px }
 .quick-app .other-login { flex-basis:100%; font-size:14px }
 .app-password-switch { flex-basis:100%; display:grid; grid-template-columns:1fr auto; align-items:center;
-  gap:6px 12px; padding-top:12px; margin:0; border-top:1px solid var(--line); cursor:pointer; font-size:15px }
+  gap:6px 12px; padding-top:12px; margin:0; border-top:1px solid var(--line); font-weight:600; font-size:15px }
 .app-config .app-password-switch { margin-top:14px }
 .app-password-switch input:not(:checked) + small { display:none }
 .app-password-switch small { grid-column:1/-1; font-weight:400; line-height:1.45; overflow-wrap:anywhere }
@@ -647,12 +647,12 @@ form.check[aria-busy=true] button { color:var(--blue) }
     transition:color 200ms,background-color 200ms,border-color 200ms;
   }
   .client-row-avatar::after { transition:background-color 200ms }
-  .login-toggle span,:is(.app-password-switch,.interface-switches) input { transition:background-color 170ms }
-  .login-toggle span::after,:is(.app-password-switch,.interface-switches) input::before { transition:transform 180ms var(--ease-out) }
-  .login-toggle[aria-checked=true] span { justify-content:flex-start }
-  .login-toggle[aria-checked=true] span::after { transform:translateX(16px) }
-  .login-toggle.switching[aria-checked=false] span::after { transform:translateX(16px) }
-  .login-toggle.switching[aria-checked=true] span::after { transform:translateX(0) }
+  .login-toggle,:is(.app-password-switch,.interface-switches) input { transition:background-color 170ms }
+  .login-toggle::after,:is(.app-password-switch,.interface-switches) input::before { transition:transform 180ms var(--ease-out) }
+  .login-toggle[aria-checked=true] { justify-content:flex-start }
+  .login-toggle[aria-checked=true]::after { transform:translateX(16px) }
+  .login-toggle.switching[aria-checked=false]::after { transform:translateX(16px) }
+  .login-toggle.switching[aria-checked=true]::after { transform:translateX(0) }
 
   /* Only animate the palette in response to an explicit theme change. */
   :root.changing-theme :where(body, .sidebar, .topbar, .mobile-nav, .card, .client-table, .client-row,

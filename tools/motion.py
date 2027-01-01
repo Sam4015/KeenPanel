@@ -1,4 +1,5 @@
 """Optional Chromium smoke test. Run with Playwright using python manage.py test tools.motion."""
+from functools import cached_property
 from shutil import which
 from time import time
 from unittest.mock import patch
@@ -6,11 +7,14 @@ from unittest.mock import patch
 from django.conf import settings
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.test import override_settings
+from django.utils import timezone
 from playwright.sync_api import expect, sync_playwright
 
 from panel import traffic
-from panel.models import Connection, Router, User
+from panel.models import Connection, Router, User, WireGuardLease, WireGuardPeer
 from panel.notifications import record
+from panel.secrets import encrypt_secret
+from panel.test_wireguard import KEY
 
 
 @override_settings(SECURE_SSL_REDIRECT=False, SESSION_COOKIE_SECURE=False, CSRF_COOKIE_SECURE=False)
@@ -41,10 +45,15 @@ class MotionTests(StaticLiveServerTestCase):
         Router.objects.create(name="Офис", owner=owner)
         self.cookie = dict(name=settings.SESSION_COOKIE_NAME, value=self.client.session.session_key,
                            url=self.live_server_url)
-        driver = self.enterContext(sync_playwright())
-        self.browser = driver.chromium.launch(executable_path=which("chromium"))
-        self.addCleanup(self.browser.close)
         self.errors = []
+
+    @cached_property
+    def browser(self):
+        # Finish setting up Django fixtures before starting Playwright's event loop.
+        driver = self.enterContext(sync_playwright())
+        browser = driver.chromium.launch(executable_path=which("chromium"))
+        self.addCleanup(browser.close)
+        return browser
 
     def page(self, width, reduced=False, touch=False):
         page = self.browser.new_page(viewport={"width": width, "height": 800}, service_workers="block", has_touch=touch,
@@ -100,7 +109,11 @@ class MotionTests(StaticLiveServerTestCase):
         expect(rows).to_have_count(18)
         expect(page.locator("[data-interface-order-status]")).to_have_text("Фильтр сохранён")
         expect(page.locator("[data-traffic-updated]")).to_be_hidden()
-        page.get_by_role("switch", name="Wireguard").uncheck()
+        switch = page.get_by_role("switch", name="Wireguard")
+        page.locator(".interface-switches").get_by_text("Wireguard", exact=True).tap()
+        expect(switch).to_be_checked()
+        expect(rows).to_have_count(18)
+        switch.tap()
         expect(rows).to_have_count(0)
         expect(page.locator("[data-traffic-status]")).to_contain_text("скрыты фильтром")
         expect(page.locator(".interface-category[open] [data-category-count]")).to_have_text("0 из 1")
@@ -130,6 +143,61 @@ class MotionTests(StaticLiveServerTestCase):
         expect(toggle.locator("svg")).to_be_visible()
         expect(page.locator("[data-interface-type-filter]")).to_be_hidden()
         expect(page.locator("[data-traffic-updated]")).to_be_visible()
+        self.assertFalse(self.errors)
+
+    @override_settings(WG_ENDPOINT="hub.example.com", WG_PROXY_DOMAIN="apps.example.net",
+                       WG_PANEL_HOST="panel.example.com", WG_LAN_SLOTS=2)
+    def test_switches_only_respond_on_the_control(self):
+        router = Router.objects.create(owner=self.connection.router.owner, name="Test VPN")
+        WireGuardLease.objects.create(router=router, ip="10.77.0.2")
+        peer = WireGuardPeer.objects.create(router=router, public=KEY, registered=True,
+            firewall_enabled=True, checked_at=timezone.now(), handshake=timezone.now())
+        router.connections.create(wg_peer=peer, name="Office", method="vpn", status="online",
+            endpoint="https://office.example.com:443", username="admin", password="fernet$" + encrypt_secret("test"),
+            interfaces_data=[{"name": "Home", "rci_id": "Bridge0", "type": "Bridge", "ipv4": "192.168.3.1"}])
+        card = f"{self.live_server_url}/routers/{router.pk}/"
+        for width in (390, 1280):
+            page = self.page(width, touch=width == 390)
+            def activate(locator, **options):
+                if width == 390:
+                    locator.tap(**options)
+                else:
+                    locator.click(**options)
+
+            for url, title in [(self.live_server_url + "/settings/", "Мониторинг интерфейсов"),
+                               (card + "?edit=client", "Автовход в Keenetic")]:
+                page.goto(url)
+                page.wait_for_function("!document.activeViewTransition")
+                switch = page.get_by_role("switch", name=title)
+                expect(switch).to_be_visible()
+                row = page.locator("form").filter(has=switch)
+                row.evaluate("""form => form.addEventListener('submit', event => {
+                    event.preventDefault();
+                    form.dataset.submits = Number(form.dataset.submits || 0) + 1;
+                })""")
+                activate(row.get_by_text(title, exact=True))
+                activate(row, position={"x": row.bounding_box()["width"] - 72, "y": 22})
+                self.assertIsNone(row.get_attribute("data-submits"))
+                self.assertEqual(switch.bounding_box()["height"], 24)
+                activate(switch)
+                expect(row).to_have_attribute("data-submits", "1")
+                switch.press("Space")
+                expect(row).to_have_attribute("data-submits", "2")
+
+            for suffix, count in [("", 2), ("?preset=custom", 1)]:
+                page.goto(card + "wg/apps/add/" + suffix)
+                switches = page.get_by_role("switch", name="Использовать данные роутера")
+                expect(switches).to_have_count(count)
+                for row in page.locator(".app-password-switch").all():
+                    switch = row.get_by_role("switch")
+                    activate(row.locator("span"))
+                    expect(switch).not_to_be_checked()
+                    activate(switch)
+                    activate(row.locator("small"))
+                    expect(switch).to_be_checked()
+                    switch.press("Space")
+                    expect(switch).not_to_be_checked()
+            page.close()
         self.assertFalse(self.errors)
 
     def test_network_section_motion(self):

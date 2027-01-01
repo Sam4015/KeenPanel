@@ -16,10 +16,11 @@
         <a href="{% url 'wg_rci' router.pk %}">Данные входа · токен</a>
       {% endif %}
       {% if login_toggle %}
-        <form method="post" action="{% url 'wg_action' router.pk 'toggle-login' %}">
+        <form class="switch-row" method="post" action="{% url 'wg_action' router.pk 'toggle-login' %}">
           {% csrf_token %}
-          <button type="submit" class="login-toggle" role="switch" aria-checked="{{ login_toggle.enabled|yesno:'true,false' }}"
-                  name="toggle" value="{{ login_toggle.token }}">Автовход в Keenetic<span aria-hidden="true"></span></button>
+          <span id="login-toggle-title">Автовход в Keenetic</span>
+          <button type="submit" class="login-toggle" role="switch" aria-labelledby="login-toggle-title" aria-checked="{{ login_toggle.enabled|yesno:'true,false' }}"
+                  name="toggle" value="{{ login_toggle.token }}"></button>
         </form>
       {% endif %}
     {% elif other_connections|length == 1 %}

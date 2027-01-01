@@ -15,7 +15,7 @@
 .interface-modes button { flex:1; min-height:44px; border-radius:10px; font-size:13px; color:var(--muted) }
 .interface-modes [aria-pressed=true] { color:var(--blue); background:var(--soft) }
 .interface-selection,.interface-category { border-top:1px solid var(--line) }
-.interface-selection,.interface-category summary,.interface-switches label { display:flex; align-items:center; gap:9px }
+.interface-selection,.interface-category summary,.interface-switches>div { display:flex; align-items:center; gap:9px }
 .interface-selection { min-height:50px }
 .interface-selection button { color:var(--blue); font-size:13px; min-height:44px }
 .interface-type-filter small { margin:0; white-space:nowrap }
@@ -27,8 +27,8 @@
 .interface-category-icon.shield { background:var(--lilac); color:var(--purple) }
 .interface-category-icon.wifi { background:var(--foam); color:var(--teal) }
 .interface-switches { background:var(--bg); padding:0 12px; margin-bottom:10px; border-radius:11px }
-.interface-switches label { justify-content:space-between; margin:0; min-height:46px; font-size:13px; font-weight:500; cursor:pointer }
-.interface-switches label+label { border-top:1px solid var(--line) }
+.interface-switches>div { justify-content:space-between; min-height:46px; font-size:13px; font-weight:500 }
+.interface-switches>div+div { border-top:1px solid var(--line) }
 @container interfaces (max-width:310px) {
   .interface-modes button { font-size:12px }
   .interface-category summary { font-size:13px; gap:7px }
