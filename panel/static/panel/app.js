@@ -604,6 +604,13 @@ function bindInterfaces(signal) {
   document.querySelectorAll("[data-interface-panel]").forEach(panel=>{
     const toggle=panel.querySelector("[data-hide-inactive-toggle]");
     const status=panel.querySelector("[data-interface-order-status]");
+    let feedbackTimer;
+    function feedback(message, duration) {
+      if (!status) return;
+      clearTimeout(feedbackTimer);
+      status.textContent = message;
+      if (duration) feedbackTimer = setTimeout(() => { status.textContent = ""; }, duration);
+    }
     const endpoint=panel.dataset.saveOrderUrl;
     const csrf=(document.cookie.match(/(?:^|; )__Host-keen-csrf=([^;]+)/)||document.cookie.match(/(?:^|; )csrftoken=([^;]+)/)||[])[1];
     const visibilityEndpoint=panel.dataset.saveInterfaceVisibilityUrl;
@@ -633,42 +640,43 @@ function bindInterfaces(signal) {
       setInactiveVisibility(hideInactive);
       if(!visibilityEndpoint)return;
       toggle.disabled=true;
-      if(status)status.textContent="Сохраняем настройку…";
+      feedback("Сохраняем настройку…");
       try{
         const response=await fetch(visibilityEndpoint,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","X-CSRFToken":decodeURIComponent(csrf||"")},body:JSON.stringify({hide_inactive:hideInactive})});
         if(!response.ok)throw new Error("save failed");
-        if(status)status.textContent="Настройка сохранена";
+        feedback("Настройка сохранена", 2500);
       }catch(error){
         setInactiveVisibility(previous);
-        if(status)status.textContent="Не удалось сохранить настройку";
+        feedback("Не удалось сохранить настройку", 6000);
       }finally{toggle.disabled=false}
     });
     typeFilterToggle?.addEventListener("click",()=>{
       const expanded=typeFilterToggle.getAttribute("aria-expanded")!=="true";
       typeFilterToggle.setAttribute("aria-expanded",String(expanded));
-      typeFilterToggle.textContent=expanded?"Скрыть фильтр":"Фильтр интерфейсов";
+      typeFilterToggle.title=expanded?"Скрыть фильтр":"Фильтр интерфейсов";
+      typeFilterToggle.setAttribute("aria-label",typeFilterToggle.title);
       if(typeFilter)typeFilter.hidden=!expanded;
     });
     typeFilter?.querySelectorAll("[data-interface-visibility-toggle]").forEach(input=>input.addEventListener("change",async()=>{
       applyVisibility();
       if(!visibilityEndpoint)return;
-      if(status)status.textContent="Сохраняем фильтр…";
+      feedback("Сохраняем фильтр…");
       try{
         const hiddenGroups=[...typeFilter.querySelectorAll("[data-interface-visibility-toggle]:not(:checked)")].map(item=>item.value);
         const response=await fetch(visibilityEndpoint,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","X-CSRFToken":decodeURIComponent(csrf||"")},body:JSON.stringify({hidden_groups:hiddenGroups})});
         if(!response.ok)throw new Error("save failed");
-        if(status)status.textContent="Фильтр сохранён";
-      }catch(error){if(status)status.textContent="Не удалось сохранить фильтр"}
+        feedback("Фильтр сохранён", 2500);
+      }catch(error){feedback("Не удалось сохранить фильтр", 6000)}
     }));
     const persistOrder=async()=>{
       if(!endpoint||!status)return;
-      status.textContent="Сохраняем порядок…";
+      feedback("Сохраняем порядок…");
       try{
         const order=[...groupList.querySelectorAll(":scope > .diagnostic-interface")].map(row=>row.dataset.interfaceId);
         const response=await fetch(endpoint,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","X-CSRFToken":decodeURIComponent(csrf||"")},body:JSON.stringify({order})});
         if(!response.ok)throw new Error("save failed");
-        status.textContent="Порядок сохранён";
-      }catch(error){status.textContent="Не удалось сохранить порядок"}
+        feedback("Порядок сохранён", 2500);
+      }catch(error){feedback("Не удалось сохранить порядок", 6000)}
     };
     if (groupList) bindInterfaceOrder(groupList, persistOrder, signal);
   });

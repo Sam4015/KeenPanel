@@ -1,5 +1,6 @@
 """Optional Chromium smoke test. Run with Playwright using python manage.py test tools.motion."""
 from shutil import which
+from time import time
 from unittest.mock import patch
 
 from django.conf import settings
@@ -7,6 +8,7 @@ from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.test import override_settings
 from playwright.sync_api import expect, sync_playwright
 
+from panel import traffic
 from panel.models import Connection, Router, User
 from panel.notifications import record
 
@@ -22,12 +24,15 @@ class MotionTests(StaticLiveServerTestCase):
         interfaces = [
             {"type": "Wireguard", "name": f"wg{i}", "status_key": "offline" if i == 1 else "online",
              "description": "Очень длинное название сетевого интерфейса" if i == 2 else f"VPN {i}"}
-            for i in range(12)
+            for i in range(18)  # Keep the compact list tall enough to auto-scroll during a drag.
         ]
         self.connection = Connection.objects.create(
             router=router, interfaces_data=interfaces, hide_inactive_interfaces=True, method="direct", name="Home",
             endpoint="https://router.invalid", status="online",
         )
+        now = int(time())
+        traffic.record(self.connection, {"Wireguard::wg0": [1000, 0], "Wireguard::wg2": [0, 0]}, now - 3600)
+        traffic.record(self.connection, {"Wireguard::wg0": [2000, 1000], "Wireguard::wg2": [0, 0]}, now)
         Router.objects.create(name="Офис", owner=owner)
         self.cookie = dict(name=settings.SESSION_COOKIE_NAME, value=self.client.session.session_key,
                            url=self.live_server_url)
@@ -62,6 +67,43 @@ class MotionTests(StaticLiveServerTestCase):
         page.goto(f"{self.live_server_url}/routers/{connection.router_id}/?interfaces={connection.pk}#network")
         page.locator(".interface-groups-list").evaluate("el => el.scrollIntoView()")
         page.wait_for_function("!document.activeViewTransition")
+
+    def test_compact_interface_list(self):
+        page = self.page(320, touch=True)
+        page.goto(f"{self.live_server_url}/routers/{self.connection.router_id}/?interfaces={self.connection.pk}#network")
+        rows = page.locator(".diagnostic-interface:not([hidden])")
+        first, zero = rows.first, rows.nth(1)
+        expect(page.locator("[data-traffic-updated]")).to_contain_text("Обновлено")
+        expect(first.locator(".traffic-total b")).to_have_text("3 КБ")
+        expect(first.locator(".traffic-rx b").first).to_have_text("2 КБ")
+        expect(first.locator(".traffic-asof")).to_be_hidden()
+        expect(zero.locator(".traffic-total b")).to_have_text("0 Б")
+        expect(zero.locator(".traffic-directions")).to_be_hidden()
+        expect(rows.nth(2).locator(".traffic-total b")).to_have_text("—")
+        first.locator(".traffic-row").click()
+        expect(first.locator(".traffic-plot canvas")).to_be_visible()
+        expect(first.locator(".traffic-asof")).to_contain_text("Обновлено")
+        zero.locator(".traffic-row").click()
+        expect(first.locator(".traffic-detail")).to_be_hidden()
+        expect(zero.locator(".traffic-directions")).to_be_visible()
+        self.assertTrue(page.evaluate("document.body.scrollWidth <= innerWidth"))
+        toggle = page.locator("[data-interface-type-filter-toggle]")
+        toggle.click()
+        page.locator("[data-hide-inactive-toggle]").click()
+        expect(rows).to_have_count(len(self.connection.interfaces_data))
+        expect(page.locator("[data-interface-order-status]")).to_have_text("Настройка сохранена")
+        expect(page.locator("[data-traffic-updated]")).to_be_hidden()
+        page.locator("[data-interface-visibility-toggle]").first.uncheck()
+        expect(rows).to_have_count(0)
+        expect(page.locator("[data-traffic-status]")).to_contain_text("скрыты фильтром")
+        expect(page.locator("[data-interface-order-status]")).to_have_text("Фильтр сохранён")
+        page.locator("[data-interface-visibility-toggle]").first.check()
+        expect(rows).to_have_count(len(self.connection.interfaces_data))
+        toggle.click()
+        expect(toggle.locator("svg")).to_be_visible()
+        expect(page.locator("[data-interface-type-filter]")).to_be_hidden()
+        expect(page.locator("[data-traffic-updated]")).to_be_visible()
+        self.assertFalse(self.errors)
 
     def test_drag_interfaces(self):
         for width in (390, 1280):
@@ -127,7 +169,7 @@ class MotionTests(StaticLiveServerTestCase):
         page.mouse.up()
         expect(page.locator(".is-dragging")).to_have_count(0)
         expect(rows.first).to_have_attribute("data-interface-id", "Wireguard::wg0")
-        expect(page.locator("[data-interface-order-status]")).to_contain_text("Перетаскивайте")
+        expect(page.locator("[data-interface-order-status]")).to_be_empty()
         self.assertTrue(rows.evaluate_all("rows => rows.every(el => !el.style.transform && !el.getAnimations().length)"))
         self.assertFalse(self.errors)
 

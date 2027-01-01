@@ -1,20 +1,24 @@
 {% for interface in interfaces %}
 <div class="diagnostic-interface" data-status="{{ interface.status_key }}" data-interface-type="{{ interface.type|default:'Другие' }}" data-interface-id="{{ interface.type|default:'Другие' }}::{{ interface.name }}" {% if interface.type|default:'Другие' in hidden_groups %}hidden{% endif %}>
   <div class="diagnostic-interface-summary">
-    <button type="button" class="interface-drag-handle" data-interface-drag-handle aria-label="Переместить {{ interface.description|default:interface.name }} стрелками вверх и вниз" aria-keyshortcuts="ArrowUp ArrowDown">⠿</button>
+    <button type="button" class="interface-drag-handle" data-interface-drag-handle aria-label="Переместить {{ interface.description|default:interface.name }} стрелками вверх и вниз" title="Перетаскивайте строки, чтобы изменить порядок" aria-keyshortcuts="ArrowUp ArrowDown">⠿</button>
     <button type="button" class="traffic-row" aria-expanded="false" aria-controls="traffic-{{ c.pk }}-{{ forloop.counter }}">
       <span class="diagnostic-interface-name">
         <span class="status-led {{ interface.status_key }}" role="img" aria-label="Состояние интерфейса: {{ interface.status }}"></span>
         <strong>{{ interface.description|default:interface.name }}</strong>
         {% with key=interface.type|default:'Другие'|add:'::'|add:interface.name %}
-        <small>{{ interface.type|default:'Другие' }}{% if interface.link_mbps %} · {{ interface.link_mbps }} Мбит/с{% endif %}{% if key in network_summary.wan_keys %} · Учтён в WAN{% endif %}</small>
+        <small>{{ interface.type|default:'Другие' }}{% if interface.link_mbps %} · {{ interface.link_mbps }} Мбит/с{% endif %}{% if key in network_summary.wan_keys %} <span class="interface-wan" title="Учтён в WAN">WAN</span>{% endif %}</small>
         {% endwith %}
       </span>
-      <span class="traffic-volume traffic-rx"><span>Принято</span><b>—</b></span>
-      <span class="traffic-volume traffic-tx"><span>Отправлено</span><b>—</b></span>
-      <span class="traffic-volume"><span>Всего</span><b>—</b></span>
-      <span class="interface-uptime">{% if interface.uptime_display and interface.uptime_display != "Неизвестно" %}{{ interface.uptime_display }}{% else %}—{% endif %}</span>
+      <span class="traffic-total"><span class="traffic-label">Всего</span><b>—</b></span>
       <svg aria-hidden="true"><use href="#i-right"/></svg>
+      <span class="traffic-directions" hidden>
+        <span class="traffic-rx"><span class="traffic-label">Принято</span><span aria-hidden="true">↓</span> <b>—</b></span>
+        <span class="traffic-tx"><span class="traffic-label">Отправлено</span><span aria-hidden="true">↑</span> <b>—</b></span>
+      </span>
+      {% if interface.uptime_display and interface.uptime_display != "Неизвестно" %}
+      <span class="interface-uptime">В работе {{ interface.uptime_display }}</span>
+      {% endif %}
       <span class="traffic-asof"></span>
       <span class="traffic-live" hidden>
         <span class="traffic-rx">↓ <b>—</b> Мбит/с</span>

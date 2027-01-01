@@ -145,6 +145,7 @@
     const network = panel.closest("details"), template = panel.querySelector("[data-traffic-template]");
     if (!template || !network) return;
     const status = panel.querySelector("[data-traffic-status]");
+    const updated = panel.querySelector("[data-traffic-updated]");
     const rows = Array.from(panel.querySelectorAll(".diagnostic-interface"));
     let open = null, period = null, paused = false, data = null, history = null;
     let timer, pending, started = Date.now();
@@ -213,7 +214,11 @@
       if (!data || !network.open) return;
       updateWan();
       const fresh = data.online && data.stamp && data.now-data.stamp <= 15;
-      if (!open) status.textContent = "Нажмите на интерфейс, чтобы посмотреть историю";
+      const visible = rows.filter(row => !row.hidden);
+      const latest = Math.max(0, ...visible.map(row => data.totals[row.dataset.interfaceId]?.updated || 0));
+      updated.textContent = latest ? "Обновлено " + dateTime(latest) : "";
+      if (!visible.length) status.textContent = "Все интерфейсы скрыты фильтром";
+      else if (!open) status.textContent = "";
       else if (period > 300) status.textContent = "Сохранённая история · замер раз в 3 часа";
       else if (paused) status.textContent = "Пауза · " + stamp(data.now,300,true);
       else if (!data.online) status.textContent = "Нет связи с роутером · доступна сохранённая история";
@@ -221,15 +226,21 @@
         "Запрашиваем счётчики…" : "Нет свежих данных. Проверьте службу сбора трафика.";
       else if (!data.known.length) status.textContent = "Роутер не передал счётчики трафика.";
       else status.textContent = "Обновление каждые 5 с · " + stamp(data.stamp,300,true);
-      for (const row of rows) {
-        if (row.hidden) continue;
+      for (const row of visible) {
         const id = row.dataset.interfaceId, samples = data.live[id] || [], last = samples.at(-1);
         const totals = data.totals[id];
-        const volumes = totals && [totals.rx, totals.tx, totals.total];
-        row.querySelectorAll(".traffic-volume b").forEach((el,j) => {
-          el.textContent = totals ? bytes(volumes[j]) : "—";
-        });
-        row.querySelector(".traffic-asof").textContent = source(totals);
+        const total = row.querySelector(".traffic-total");
+        total.querySelector("b").textContent = totals ? bytes(totals.total) : "—";
+        total.classList.toggle("muted", !totals?.total);
+        const directions = row.querySelector(".traffic-directions");
+        directions.hidden = !totals || (!totals.total && row !== open);
+        if (!directions.hidden) {
+          directions.querySelector(".traffic-rx b").textContent = bytes(totals.rx);
+          directions.querySelector(".traffic-tx b").textContent = bytes(totals.tx);
+        }
+        // Only share the timestamp when it actually matches the row's counters.
+        row.querySelector(".traffic-asof").textContent = row === open ? source(totals) :
+          totals && totals.updated < latest ? "Обновлено " + dateTime(totals.updated) : "";
         const live = row.querySelector(".traffic-live");
         live.hidden = !(open && period === 300 && samples.length);
         if (live.hidden) continue;

@@ -40,10 +40,10 @@ button:disabled { opacity:.62; cursor:not-allowed }
 svg { width:19px; height:19px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; vertical-align:middle }
 .sprite { position:absolute; width:0; height:0 }
 .pic { width:58px; height:58px }
-.row,.between,.client-dialog-head,.client-dialog-actions,.section-title,.page-head,.wg-actions,.interface-tool-buttons { display:flex; align-items:center; gap:10px }
+.row,.between,.client-dialog-head,.client-dialog-actions,.section-title,.page-head,.wg-actions { display:flex; align-items:center; gap:10px }
 .between,.section-title,.page-head,.client-dialog-head { justify-content:space-between }
 .grow { flex:1 }
-.wrap,.wg-actions,.interface-tool-buttons,.page-head,.client-dialog-actions { flex-wrap:wrap }
+.wrap,.wg-actions,.page-head,.client-dialog-actions { flex-wrap:wrap }
 .primary,.secondary,.danger-button,.danger-text,.interface-filter-toggle,.client-manage,.client-panel-link,.text-btn,.square,.dialog-close,.back-link,.section-title a {
   display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:40px;
   max-width:100%; padding:8px 14px; border-radius:12px; font-size:13px; font-weight:600; text-align:center;
@@ -167,24 +167,19 @@ details[open]>summary>svg:last-child { transform:rotate(90deg) }
 .single-tunnel .channel>summary { padding:0 }
 .single-tunnel .channel[open]>summary { margin-bottom:14px }
 .channel[open] { padding-bottom:14px }
-.wg-actions,.interface-tool-buttons,.maintenance,.router-interfaces,.wg-firewall,.action-fold { margin-top:12px }
-.wg-actions,.interface-tool-buttons { gap:8px }
+.wg-actions,.maintenance,.router-interfaces,.wg-firewall,.action-fold { margin-top:12px }
+.wg-actions { gap:8px }
 .maintenance,.router-interfaces { padding:12px 0 0 }
 .action-fold .between,.actions :is(a,button),dialog .between:not(:first-child) { padding:12px 0 }
 .wg-values>div { padding-right:6px }
 .wg-values strong { font-size:13px }
 .get-started { padding-top:14px; border-top:1px solid var(--line); margin-bottom:12px }
 .wg-actions :is(a,button),.interface-filter-toggle { font-size:12px; padding-inline:10px }
-.router-interfaces-header>span { margin-inline:6px }
-.router-interfaces-header>small { display:inline }
-.interface-tool-buttons button { flex:auto }
-.interface-type-filter,.diagnostic-interface { margin-top:9px }
+.interface-type-filter { margin-top:9px }
 .interface-type-filter label { display:flex; gap:8px; align-items:center }
-.diagnostic-interface-summary { display:flex; align-items:center; gap:8px; padding:10px 0; border-top:1px solid var(--line) }
+.diagnostic-interface-summary { display:flex; border-top:1px solid var(--line) }
 .interface-drag-handle { cursor:grab; touch-action:none; user-select:none; padding:4px; color:var(--muted); font-size:20px }
-.diagnostic-interface-name { flex:1 }
 .interface-type-label { width:22%; color:var(--muted) }
-.interface-uptime { font-size:12px; max-width:30%; text-align:right }
 .interface-groups-list { position:relative; isolation:isolate; overflow-anchor:none }
 .interface-groups-list.is-sorting { cursor:grabbing; user-select:none; -webkit-user-select:none }
 .is-sorting .diagnostic-interface { pointer-events:none }
