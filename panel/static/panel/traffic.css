@@ -6,12 +6,33 @@
 .interface-connection-label { font-weight:600 }
 .router-interfaces-header button { position:relative; width:44px; height:44px; flex:none; padding:0 }
 .router-interfaces-header button[aria-expanded=true] { box-shadow:inset 0 0 0 1px var(--blue) }
-.router-interfaces:has([data-hide-inactive-toggle][aria-pressed=true],.interface-type-filter input:not(:checked))
+.router-interfaces:has([data-interface-mode=active][aria-pressed=true],.interface-type-filter input:not(:checked))
   [data-interface-type-filter-toggle]::after {
-  content:""; position:absolute; width:7px; height:7px; right:6px; top:6px; border-radius:50%; background:var(--blue)
+  content:""; position:absolute; width:7px; height:7px; right:6px; top:6px; border-radius:50%; background:var(--green)
 }
-.interface-type-filter button { width:100%; margin-bottom:12px }
-.interface-type-filter label { min-height:36px }
+.interface-type-filter { margin-top:12px }
+.interface-modes { display:flex; background:var(--bg); border-radius:13px; padding:4px; margin-bottom:12px }
+.interface-modes button { flex:1; min-height:44px; border-radius:10px; font-size:13px; color:var(--muted) }
+.interface-modes [aria-pressed=true] { color:var(--blue); background:var(--soft) }
+.interface-selection,.interface-category { border-top:1px solid var(--line) }
+.interface-selection,.interface-category summary,.interface-switches label { display:flex; align-items:center; gap:9px }
+.interface-selection { min-height:50px }
+.interface-selection button { color:var(--blue); font-size:13px; min-height:44px }
+.interface-type-filter small { margin:0; white-space:nowrap }
+.interface-category summary { min-height:56px; padding:0; list-style:none; font-size:14px; font-weight:600 }
+.interface-category summary>svg:last-child { margin:0 }
+.interface-category[open]>summary>svg:last-child { transform:rotate(180deg); color:var(--blue) }
+.interface-category-icon { display:grid; place-items:center; width:32px; height:32px; flex:none;
+  background:var(--soft); color:var(--blue); border-radius:10px }
+.interface-category-icon.shield { background:var(--lilac); color:var(--purple) }
+.interface-category-icon.wifi { background:var(--foam); color:var(--teal) }
+.interface-switches { background:var(--bg); padding:0 12px; margin-bottom:10px; border-radius:11px }
+.interface-switches label { justify-content:space-between; margin:0; min-height:46px; font-size:13px; font-weight:500; cursor:pointer }
+.interface-switches label+label { border-top:1px solid var(--line) }
+@container interfaces (max-width:310px) {
+  .interface-modes button { font-size:12px }
+  .interface-category summary { font-size:13px; gap:7px }
+}
 .traffic-status { display:block; color:var(--muted); font-size:12px; margin:8px 0 0 }
 .traffic-status:empty,.router-interfaces-header small:empty,.interface-order-status:not(:empty)+[data-traffic-updated] { display:none }
 .traffic-head { display:flex; gap:14px; align-items:center; font-size:12px; color:var(--muted); margin:10px 0 }

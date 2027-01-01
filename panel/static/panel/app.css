@@ -147,7 +147,6 @@ svg { width:19px; height:19px; flex:none; fill:none; stroke:currentColor; stroke
 .app-item .primary,.app-item .secondary { color:var(--blue); background:var(--soft); min-height:38px; padding:7px 10px; font-size:12px; gap:4px }
 .app-item .square { width:32px }
 .app-options .square { width:40px }
-.interface-type-filter { padding:12px; background:var(--bg); border-radius:12px }
 .app-options small { font-size:13px }
 .app-item .wg-login:has([disabled]) { grid-column:3; max-width:106px }
 .shortcut { margin-top:14px; grid-template-columns:40px 1fr 32px }
@@ -175,8 +174,6 @@ details[open]>summary>svg:last-child { transform:rotate(90deg) }
 .wg-values strong { font-size:13px }
 .get-started { padding-top:14px; border-top:1px solid var(--line); margin-bottom:12px }
 .wg-actions :is(a,button),.interface-filter-toggle { font-size:12px; padding-inline:10px }
-.interface-type-filter { margin-top:9px }
-.interface-type-filter label { display:flex; gap:8px; align-items:center }
 .diagnostic-interface-summary { display:flex; border-top:1px solid var(--line) }
 .interface-drag-handle { cursor:grab; touch-action:none; user-select:none; padding:4px; color:var(--muted); font-size:20px }
 .interface-type-label { width:22%; color:var(--muted) }
@@ -271,14 +268,14 @@ input:is([type=checkbox],[type=radio]) { width:20px; height:20px; flex:none; mar
 .app-config .app-password-switch { margin-top:14px }
 .app-password-switch input:not(:checked) + small { display:none }
 .app-password-switch small { grid-column:1/-1; font-weight:400; line-height:1.45; overflow-wrap:anywhere }
-.app-password-switch input[type=checkbox] { appearance:none; cursor:pointer; width:42px; height:24px;
+:is(.app-password-switch,.interface-switches) input[type=checkbox] { appearance:none; cursor:pointer; width:42px; height:24px;
   padding:3px; border-radius:16px; background:var(--muted); border:0 }
-.app-password-switch input::before { content:""; display:block; width:18px; height:18px; background:white; border-radius:50% }
-.app-password-switch input:checked { background:var(--button) }
-.app-password-switch input:checked::before { transform:translateX(18px) }
+:is(.app-password-switch,.interface-switches) input::before { content:""; display:block; width:18px; height:18px; background:white; border-radius:50% }
+:is(.app-password-switch,.interface-switches) input:checked { background:var(--button) }
+:is(.app-password-switch,.interface-switches) input:checked::before { transform:translateX(18px) }
 @media (forced-colors:active) {
-  .app-password-switch input[type=checkbox] { appearance:auto }
-  .app-password-switch input::before { display:none }
+  :is(.app-password-switch,.interface-switches) input[type=checkbox] { appearance:auto }
+  :is(.app-password-switch,.interface-switches) input::before { display:none }
 }
 @media (max-width:420px) {
   .app-choices>* { padding:12px; gap:9px }
@@ -650,8 +647,8 @@ form.check[aria-busy=true] button { color:var(--blue) }
     transition:color 200ms,background-color 200ms,border-color 200ms;
   }
   .client-row-avatar::after { transition:background-color 200ms }
-  .login-toggle span,.app-password-switch input { transition:background-color 170ms }
-  .login-toggle span::after,.app-password-switch input::before { transition:transform 180ms var(--ease-out) }
+  .login-toggle span,:is(.app-password-switch,.interface-switches) input { transition:background-color 170ms }
+  .login-toggle span::after,:is(.app-password-switch,.interface-switches) input::before { transition:transform 180ms var(--ease-out) }
   .login-toggle[aria-checked=true] span { justify-content:flex-start }
   .login-toggle[aria-checked=true] span::after { transform:translateX(16px) }
   .login-toggle.switching[aria-checked=false] span::after { transform:translateX(16px) }

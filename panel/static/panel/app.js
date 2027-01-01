@@ -349,7 +349,7 @@ let refreshing = false;
 
 function canRefresh() {
   return !document.hidden && !document.querySelector("dialog[open]") &&
-    !content.querySelector("form[data-dirty], .is-dragging, .interface-groups-list[aria-busy], [data-interface-drag-handle]:focus, " +
+    !content.querySelector("form[data-dirty], .is-dragging, .interface-groups-list[aria-busy], .interface-type-filter[aria-busy], [data-interface-drag-handle]:focus, " +
       "input:focus:not([data-search]), textarea:focus, select:focus, form.check[aria-busy=true]");
 }
 function reveal(element, offset = 0) {
@@ -600,9 +600,93 @@ function bindRouter(signal) {
   });
 }
 
+function bindInterfaceFilter(panel, rows, csrf, feedback) {
+  const filter = panel.querySelector("[data-interface-type-filter]");
+  if (!filter) return;
+  const toggle = panel.querySelector("[data-interface-type-filter-toggle]");
+  const modes = filter.querySelectorAll("[data-interface-mode]");
+  const all = filter.querySelector("[data-select-groups]");
+  const inputs = [...filter.querySelectorAll("[data-interface-visibility-toggle]")];
+  const categories = [...filter.querySelectorAll(".interface-category")];
+  const hiddenGroups = () => inputs.filter(input => !input.checked).map(input => input.value);
+  let activeOnly = filter.querySelector('[data-interface-mode="active"]').getAttribute("aria-pressed") === "true";
+
+  function render() {
+    const hidden = new Set(hiddenGroups());
+    for (const row of rows) {
+      const hide = hidden.has(row.dataset.interfaceType) || (activeOnly && row.dataset.status !== "online");
+      if (row.hidden !== hide) row.hidden = hide;
+    }
+    for (const mode of modes) {
+      mode.setAttribute("aria-pressed", String((mode.dataset.interfaceMode === "active") === activeOnly));
+    }
+    filter.querySelector("[data-group-count]").textContent = (inputs.length - hidden.size) + " из " + inputs.length;
+    all.textContent = hidden.size ? "Выбрать все" : "Снять все";
+    for (const category of categories) {
+      const selected = category.querySelectorAll("input:checked").length;
+      category.querySelector("[data-category-count]").textContent = selected + " из " + category.querySelectorAll("input").length;
+    }
+  }
+
+  // Send one setting at a time. Rapid changes replace the pending selection.
+  const saved = {hide_inactive:activeOnly, hidden_groups:hiddenGroups()};
+  const pending = new Map();
+  async function save(key, value) {
+    render();
+    pending.set(key, value);
+    if (filter.hasAttribute("aria-busy")) return;
+    filter.setAttribute("aria-busy","true");
+    let failed = false;
+    while (pending.size) {
+      const [field, next] = pending.entries().next().value;
+      pending.delete(field);
+      feedback("Сохраняем фильтр…");
+      try {
+        const response = await fetch(panel.dataset.saveInterfaceVisibilityUrl, {
+          method:"POST", credentials:"same-origin", redirect:"error",
+          headers:{"Content-Type":"application/json","X-CSRFToken":decodeURIComponent(csrf || "")},
+          body:JSON.stringify({[field]:next})
+        });
+        if (!response.ok) throw new Error("save failed");
+        saved[field] = next;
+      } catch {
+        if (pending.has(field)) continue;
+        failed = true;
+        if (field === "hide_inactive") activeOnly = saved.hide_inactive;
+        else for (const input of inputs) input.checked = !saved.hidden_groups.includes(input.value);
+        render();
+      }
+    }
+    filter.removeAttribute("aria-busy");
+    if (failed) feedback("Не удалось сохранить фильтр", 6000);
+    else feedback("Фильтр сохранён", 2500);
+  }
+
+  toggle.addEventListener("click", () => {
+    filter.hidden = !filter.hidden;
+    toggle.setAttribute("aria-expanded", String(!filter.hidden));
+    toggle.title = filter.hidden ? "Фильтр интерфейсов" : "Скрыть фильтр";
+    toggle.setAttribute("aria-label", toggle.title);
+  });
+  for (const mode of modes) mode.addEventListener("click", () => {
+    const active = mode.dataset.interfaceMode === "active";
+    if (active === activeOnly) return;
+    activeOnly = active;
+    save("hide_inactive", activeOnly);
+  });
+  all.addEventListener("click", () => {
+    const select = inputs.some(input => !input.checked);
+    for (const input of inputs) input.checked = select;
+    save("hidden_groups", hiddenGroups());
+  });
+  filter.addEventListener("change", event => {
+    if (event.target.matches("[data-interface-visibility-toggle]")) save("hidden_groups", hiddenGroups());
+  });
+  render();
+}
+
 function bindInterfaces(signal) {
   document.querySelectorAll("[data-interface-panel]").forEach(panel=>{
-    const toggle=panel.querySelector("[data-hide-inactive-toggle]");
     const status=panel.querySelector("[data-interface-order-status]");
     let feedbackTimer;
     function feedback(message, duration) {
@@ -613,61 +697,9 @@ function bindInterfaces(signal) {
     }
     const endpoint=panel.dataset.saveOrderUrl;
     const csrf=(document.cookie.match(/(?:^|; )__Host-keen-csrf=([^;]+)/)||document.cookie.match(/(?:^|; )csrftoken=([^;]+)/)||[])[1];
-    const visibilityEndpoint=panel.dataset.saveInterfaceVisibilityUrl;
     const groupList=panel.querySelector(".interface-groups-list");
     const interfaceRows=groupList?[...groupList.querySelectorAll(":scope > .diagnostic-interface")]:[];
-    const typeFilter=panel.querySelector("[data-interface-type-filter]");
-    const typeFilterToggle=panel.querySelector("[data-interface-type-filter-toggle]");
-    const setInactiveVisibility=hideInactive=>{
-      if(!toggle)return;
-      toggle.setAttribute("aria-pressed",String(hideInactive));
-      toggle.textContent=hideInactive?"Показать все":"Скрыть неактивные";
-      panel.classList.toggle("hide-inactive",hideInactive);
-      applyVisibility();
-    };
-    const applyVisibility=()=>{
-      const hideInactive=toggle?.getAttribute("aria-pressed")==="true";
-      interfaceRows.forEach(row=>{
-        const typeToggle=[...panel.querySelectorAll("[data-interface-visibility-toggle]")].find(input=>input.value===row.dataset.interfaceType);
-        const showType=typeToggle?typeToggle.checked:true;
-        row.hidden=!showType||(hideInactive&&row.dataset.status==="offline");
-      });
-    };
-    setInactiveVisibility(toggle?.getAttribute("aria-pressed")==="true");
-    toggle?.addEventListener("click",async()=>{
-      const hideInactive=toggle.getAttribute("aria-pressed")!=="true";
-      const previous=toggle.getAttribute("aria-pressed")==="true";
-      setInactiveVisibility(hideInactive);
-      if(!visibilityEndpoint)return;
-      toggle.disabled=true;
-      feedback("Сохраняем настройку…");
-      try{
-        const response=await fetch(visibilityEndpoint,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","X-CSRFToken":decodeURIComponent(csrf||"")},body:JSON.stringify({hide_inactive:hideInactive})});
-        if(!response.ok)throw new Error("save failed");
-        feedback("Настройка сохранена", 2500);
-      }catch(error){
-        setInactiveVisibility(previous);
-        feedback("Не удалось сохранить настройку", 6000);
-      }finally{toggle.disabled=false}
-    });
-    typeFilterToggle?.addEventListener("click",()=>{
-      const expanded=typeFilterToggle.getAttribute("aria-expanded")!=="true";
-      typeFilterToggle.setAttribute("aria-expanded",String(expanded));
-      typeFilterToggle.title=expanded?"Скрыть фильтр":"Фильтр интерфейсов";
-      typeFilterToggle.setAttribute("aria-label",typeFilterToggle.title);
-      if(typeFilter)typeFilter.hidden=!expanded;
-    });
-    typeFilter?.querySelectorAll("[data-interface-visibility-toggle]").forEach(input=>input.addEventListener("change",async()=>{
-      applyVisibility();
-      if(!visibilityEndpoint)return;
-      feedback("Сохраняем фильтр…");
-      try{
-        const hiddenGroups=[...typeFilter.querySelectorAll("[data-interface-visibility-toggle]:not(:checked)")].map(item=>item.value);
-        const response=await fetch(visibilityEndpoint,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","X-CSRFToken":decodeURIComponent(csrf||"")},body:JSON.stringify({hidden_groups:hiddenGroups})});
-        if(!response.ok)throw new Error("save failed");
-        feedback("Фильтр сохранён", 2500);
-      }catch(error){feedback("Не удалось сохранить фильтр", 6000)}
-    }));
+    bindInterfaceFilter(panel, interfaceRows, csrf, feedback);
     const persistOrder=async()=>{
       if(!endpoint||!status)return;
       feedback("Сохраняем порядок…");

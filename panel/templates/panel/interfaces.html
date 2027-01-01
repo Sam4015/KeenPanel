@@ -1,3 +1,5 @@
+{% load interface_filters %}
+{% with categories=c.interface_groups|interface_categories %}
     <article class="connection-card router-interface-card">
       <div class="router-interfaces" data-interface-panel data-traffic-url="{% url 'interface_traffic' router.pk c.pk %}" data-save-order-url="{% url 'interface_order' router.pk c.pk %}" data-save-interface-visibility-url="{% url 'interface_visibility' router.pk c.pk %}">
         <div class="router-interfaces-header">
@@ -6,18 +8,37 @@
             <small class="interface-order-status" data-interface-order-status aria-live="polite"></small>
             <small data-traffic-updated>{% if not c.interfaces_data %}Данные не получены{% endif %}</small>
           </div>
-          {% if c.interface_groups %}
+          {% if categories %}
           <button class="interface-filter-toggle" type="button" data-interface-type-filter-toggle aria-controls="interface-type-filter-{{ c.pk }}" aria-expanded="false" aria-label="Фильтр интерфейсов" title="Фильтр интерфейсов">
             <svg aria-hidden="true"><use href="#i-settings"/></svg>
           </button>
           {% endif %}
         </div>
-        {% if c.interface_groups %}
+        {% if categories %}
         <div class="interface-type-filter" id="interface-type-filter-{{ c.pk }}" data-interface-type-filter hidden>
-          <button class="interface-filter-toggle" type="button" data-hide-inactive-toggle aria-pressed="{{ c.hide_inactive_interfaces|yesno:'true,false' }}">{% if c.hide_inactive_interfaces %}Показать все{% else %}Скрыть неактивные{% endif %}</button>
-          <strong>Показывать группы интерфейсов</strong>
-          {% for group in c.interface_groups %}
-          <label><input type="checkbox" data-interface-visibility-toggle value="{{ group.name }}" {% if group.name not in c.hidden_interface_groups %}checked{% endif %}>{{ group.name }}</label>
+          <div class="interface-modes" role="group" aria-label="Статус интерфейсов">
+            <button type="button" data-interface-mode="all" aria-pressed="{{ c.hide_inactive_interfaces|yesno:'false,true' }}">Все статусы</button>
+            <button type="button" data-interface-mode="active" aria-pressed="{{ c.hide_inactive_interfaces|yesno:'true,false' }}">Только активные</button>
+          </div>
+          <div class="interface-selection">
+            <strong>Группы</strong>
+            <small class="grow" data-group-count aria-live="polite"></small>
+            <button type="button" data-select-groups>Выбрать все</button>
+          </div>
+          {% for category in categories %}
+          <details class="interface-category" name="interface-category-{{ c.pk }}"{% if category.open %} open{% endif %}>
+            <summary>
+              <span class="interface-category-icon {{ category.icon }}"><svg aria-hidden="true"><use href="#i-{{ category.icon }}"/></svg></span>
+              <span class="grow">{{ category.title }}</span>
+              <small data-category-count></small>
+              <svg aria-hidden="true"><use href="#i-down"/></svg>
+            </summary>
+            <div class="interface-switches">
+              {% for name in category.names %}
+              <label>{{ name }}<input type="checkbox" role="switch" data-interface-visibility-toggle value="{{ name }}" {% if name not in c.hidden_interface_groups %}checked{% endif %}></label>
+              {% endfor %}
+            </div>
+          </details>
           {% endfor %}
         </div>
         <span class="traffic-status" data-traffic-status></span>
@@ -29,3 +50,4 @@
         <div class="interface-groups-list">{% include "panel/interface_groups.html" with interfaces=c.interface_items hidden_groups=c.hidden_interface_groups %}</div>
       </div>
     </article>
+{% endwith %}

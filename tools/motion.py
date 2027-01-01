@@ -26,8 +26,13 @@ class MotionTests(StaticLiveServerTestCase):
              "description": "Очень длинное название сетевого интерфейса" if i == 2 else f"VPN {i}"}
             for i in range(18)  # Keep the compact list tall enough to auto-scroll during a drag.
         ]
+        interfaces.extend([
+            {"type": "PPPoE", "name": "ISP", "status_key": "online"},
+            {"type": "NewType", "name": "New0", "status_key": "unknown"},
+        ])
         self.connection = Connection.objects.create(
-            router=router, interfaces_data=interfaces, hide_inactive_interfaces=True, method="direct", name="Home",
+            router=router, interfaces_data=interfaces, hide_inactive_interfaces=True,
+            hidden_interface_groups=["PPPoE", "NewType"], method="direct", name="Home",
             endpoint="https://router.invalid", status="online",
         )
         now = int(time())
@@ -89,16 +94,38 @@ class MotionTests(StaticLiveServerTestCase):
         self.assertTrue(page.evaluate("document.body.scrollWidth <= innerWidth"))
         toggle = page.locator("[data-interface-type-filter-toggle]")
         toggle.click()
-        page.locator("[data-hide-inactive-toggle]").click()
-        expect(rows).to_have_count(len(self.connection.interfaces_data))
-        expect(page.locator("[data-interface-order-status]")).to_have_text("Настройка сохранена")
+        expect(page.locator("[data-group-count]")).to_have_text("1 из 3")
+        expect(page.locator(".interface-category[open] summary")).to_contain_text("Туннели и прокси")
+        page.locator('[data-interface-mode="all"]').click()
+        expect(rows).to_have_count(18)
+        expect(page.locator("[data-interface-order-status]")).to_have_text("Фильтр сохранён")
         expect(page.locator("[data-traffic-updated]")).to_be_hidden()
-        page.locator("[data-interface-visibility-toggle]").first.uncheck()
+        page.get_by_role("switch", name="Wireguard").uncheck()
         expect(rows).to_have_count(0)
         expect(page.locator("[data-traffic-status]")).to_contain_text("скрыты фильтром")
-        expect(page.locator("[data-interface-order-status]")).to_have_text("Фильтр сохранён")
-        page.locator("[data-interface-visibility-toggle]").first.check()
+        expect(page.locator(".interface-category[open] [data-category-count]")).to_have_text("0 из 1")
+        page.get_by_role("button", name="Выбрать все").click()
         expect(rows).to_have_count(len(self.connection.interfaces_data))
+        expect(page.locator("[data-group-count]")).to_have_text("3 из 3")
+        page.get_by_role("button", name="Снять все").click()
+        expect(rows).to_have_count(0)
+        page.locator(".interface-category summary").filter(has_text="Ethernet и DSL").click()
+        page.get_by_role("switch", name="PPPoE").check()
+        expect(rows).to_have_count(1)
+        expect(rows.first).to_have_attribute("data-interface-type", "PPPoE")
+        expect(page.locator("[data-interface-type-filter]")).not_to_have_attribute("aria-busy", "true")
+        page.reload()
+        expect(rows).to_have_count(1)
+        toggle.click()
+        expect(page.locator('[data-interface-mode="all"]')).to_have_attribute("aria-pressed", "true")
+        expect(page.locator("[data-group-count]")).to_have_text("1 из 3")
+        page.locator(".interface-category summary").filter(has_text="Другие").click()
+        page.get_by_role("switch", name="NewType").check()
+        expect(rows).to_have_count(2)
+        page.locator('[data-interface-mode="active"]').click()
+        expect(rows).to_have_count(1)
+        page.get_by_role("button", name="Выбрать все").click()
+        expect(rows).to_have_count(18)
         toggle.click()
         expect(toggle.locator("svg")).to_be_visible()
         expect(page.locator("[data-interface-type-filter]")).to_be_hidden()

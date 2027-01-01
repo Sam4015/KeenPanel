@@ -781,7 +781,7 @@ class PanelFlowTests(TestCase):
         for text in ("VPN", "Туннель", "5.1.1", "5.0.2", "Версия ОС", "Время работы", "Диагностика и управление", "Проверить"):
             self.assertContains(response, text)
         diagnostic_response = self.client.get(f"/routers/{router.pk}/", secure=True)
-        for text in ("Диагностика подключений", "Автопроверка каждые 180 минут", "Проверить сейчас", "Сетевые интерфейсы", "Фильтр интерфейсов", "Скрыть неактивные", "Ethernet", "VLAN", "Интернет", "Гостевая сеть", "2 ч 4 мин", "aria-label=\"Состояние интерфейса: Подключён\"", "aria-label=\"Состояние интерфейса: Отключён\"", "Перетаскивайте строки"):
+        for text in ("Диагностика подключений", "Автопроверка каждые 180 минут", "Проверить сейчас", "Сетевые интерфейсы", "Фильтр интерфейсов", "Все статусы", "Только активные", "Ethernet", "VLAN", "Интернет", "Гостевая сеть", "2 ч 4 мин", "aria-label=\"Состояние интерфейса: Подключён\"", "aria-label=\"Состояние интерфейса: Отключён\"", "Перетаскивайте строки"):
             self.assertContains(diagnostic_response, text)
         self.assertContains(diagnostic_response, 'class="router-interfaces-header"')
         self.assertNotContains(diagnostic_response, '<details class="router-interfaces"')
@@ -876,7 +876,11 @@ class PanelFlowTests(TestCase):
         connection.refresh_from_db()
         self.assertEqual(connection.hidden_interface_groups, ["Bridge"])
         page = self.client.get(f"/routers/{router.pk}/", secure=True)
+        self.assertContains(page, "Ethernet и DSL")
+        self.assertContains(page, "Локальная сеть")
+        self.assertNotContains(page, "Туннели и прокси")
         self.assertContains(page, 'value="Bridge"')
+        self.assertNotContains(page, 'value="Bridge" checked')
         self.assertContains(page, 'data-interface-type="Bridge"')
         self.assertContains(page, 'data-interface-id="Bridge::Bridge0" hidden')
         self.assertContains(page, 'value="PPPoE" checked')
@@ -889,7 +893,7 @@ class PanelFlowTests(TestCase):
         connection.refresh_from_db()
         self.assertTrue(connection.hide_inactive_interfaces)
         page = self.client.get(f"/routers/{router.pk}/", secure=True)
-        self.assertContains(page, 'data-hide-inactive-toggle aria-pressed="true">Показать все')
+        self.assertContains(page, 'data-interface-mode="active" aria-pressed="true">Только активные')
         saved_toggle = self.client.post(endpoint, data=json.dumps({"hide_inactive": False}), content_type="application/json", secure=True)
         self.assertEqual(saved_toggle.status_code, 200)
         connection.refresh_from_db()
