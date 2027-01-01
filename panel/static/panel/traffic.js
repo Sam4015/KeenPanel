@@ -18,10 +18,10 @@
   };
 
   const dateTime = t => stamp(t, 604800, true);
-  function source(totals) {
+  function source(totals, stale) {
     if (!totals) return "Нет замера";
     const label = totals.observed ? "Учёт с " + dateTime(totals.started) : "С последнего сброса";
-    return label + " · Обновлено " + dateTime(totals.updated);
+    return stale ? label : label + " · Обновлено " + dateTime(totals.updated);
   }
 
   function showPrevious(box, periods) {
@@ -144,11 +144,11 @@
   function init(panel) {
     const network = panel.closest("details"), template = panel.querySelector("[data-traffic-template]");
     if (!template || !network) return;
-    const status = panel.querySelector("[data-traffic-status]");
+    const listStatus = panel.querySelector("[data-traffic-status]");
     const updated = panel.querySelector("[data-traffic-updated]");
     const rows = Array.from(panel.querySelectorAll(".diagnostic-interface"));
     let open = null, period = null, paused = false, data = null, history = null;
-    let timer, pending, started = Date.now();
+    let timer, pending, failed = false, started = Date.now();
     const active = () => network.open && !document.hidden && !paused;
     const key = () => open?.dataset.interfaceId || "";
 
@@ -158,24 +158,43 @@
       const series = period === 300 && data ? liveSeries(data,key()) : history;
       const samples = series?.rows.filter(Boolean) || [];
       const totals = box.querySelectorAll(".traffic-totals b");
-      const plot = box.querySelector(".traffic-plot");
-      plot.hidden = !samples.length;
+      const canvas = box.querySelector(".traffic-plot canvas");
+      const empty = box.querySelector(".traffic-empty");
+      const total = box.querySelector("[data-period-total]");
+      const status = box.querySelector(".traffic-status");
       const info = box.querySelector(".traffic-info");
+      const fresh = data?.online && data.stamp && data.now-data.stamp <= 15;
+      if (failed) status.textContent = "Не удалось обновить статистику.";
+      else if (period > 300) status.textContent = "Сохранённая история · замер раз в 3 часа";
+      else if (!data) status.textContent = "Запрашиваем счётчики…";
+      else if (paused) status.textContent = "Пауза · " + stamp(data.now,300,true);
+      else if (!data.online) status.textContent = "Нет связи с роутером · доступна сохранённая история";
+      else if (!fresh) status.textContent = Date.now()-started < 20000 ?
+        "Запрашиваем счётчики…" : "Нет свежих данных. Проверьте службу сбора трафика.";
+      else if (!data.known.length) status.textContent = "Роутер не передал счётчики трафика.";
+      else status.textContent = "Обновление каждые 5 с · " + stamp(data.stamp,300,true);
+      status.classList.toggle("history-note", period > 300 && !failed);
+      canvas.hidden = !samples.length;
+      empty.hidden = !!samples.length;
       if (!samples.length) {
         box.querySelector("[data-scale]").textContent = "";
+        box.querySelector("output").hidden = true;
+        total.textContent = "";
+        info.textContent = "";
         totals.forEach(t => t.textContent = "—");
-        if (!series) info.textContent = "Загружаем измерения…";
-        else if (!data.online) info.textContent = "Подключение недоступно. За выбранный период нет измерений.";
-        else if (data.stamp && !data.known.includes(key())) info.textContent = "Роутер не передал счётчики этого интерфейса.";
-        else if (period === 300) info.textContent = "Для расчёта трафика нужны два замера.";
-        else info.textContent = "За выбранный период пока нет измерений.";
+        if (failed) empty.textContent = "Измерения недоступны.";
+        else if (!series) empty.textContent = "Загружаем измерения…";
+        else if (!data.online) empty.textContent = "Подключение недоступно. За выбранный период нет измерений.";
+        else if (data.stamp && !data.known.includes(key())) empty.textContent = "Роутер не передал счётчики этого интерфейса.";
+        else if (period === 300) empty.textContent = "Для расчёта трафика нужны два замера.";
+        else empty.textContent = "За выбранный период пока нет измерений.";
         return;
       }
-      chart(plot.querySelector("canvas"), series);
+      chart(canvas, series);
       const measured = samples.reduce((sum,r) => sum+r[2],0);
-      info.textContent = measured < period*.97 ?
-        "Данные за часть периода. Пропуски не входят в расчёт." : "";
-      if (period >= 86400) info.textContent += " Трафик между замерами распределён равномерно.";
+      info.textContent = measured < period*.97 ? "Учтены только интервалы с данными. " : "";
+      if (period >= 86400) info.textContent += "Трафик между замерами распределён равномерно.";
+      total.textContent = "Всего " + bytes(samples.reduce((sum,r) => sum+r[0]+r[1],0));
       for (let j=0; j<2; j++) {
         totals[j].textContent = bytes(samples.reduce((sum,r)=>sum+r[j],0));
         totals[2+j].textContent = rate(series.peaks?.[j] ?? Math.max(...samples.map(r=>r[j]*8/r[2])));
@@ -217,15 +236,8 @@
       const visible = rows.filter(row => !row.hidden);
       const latest = Math.max(0, ...visible.map(row => data.totals[row.dataset.interfaceId]?.updated || 0));
       updated.textContent = latest ? "Обновлено " + dateTime(latest) : "";
-      if (!visible.length) status.textContent = "Все интерфейсы скрыты фильтром";
-      else if (!open) status.textContent = "";
-      else if (period > 300) status.textContent = "Сохранённая история · замер раз в 3 часа";
-      else if (paused) status.textContent = "Пауза · " + stamp(data.now,300,true);
-      else if (!data.online) status.textContent = "Нет связи с роутером · доступна сохранённая история";
-      else if (!fresh) status.textContent = Date.now()-started < 20000 ?
-        "Запрашиваем счётчики…" : "Нет свежих данных. Проверьте службу сбора трафика.";
-      else if (!data.known.length) status.textContent = "Роутер не передал счётчики трафика.";
-      else status.textContent = "Обновление каждые 5 с · " + stamp(data.stamp,300,true);
+      listStatus.textContent = !visible.length ? "Все интерфейсы скрыты фильтром" :
+        failed && !open ? "Не удалось обновить статистику." : "";
       for (const row of visible) {
         const id = row.dataset.interfaceId, samples = data.live[id] || [], last = samples.at(-1);
         const totals = data.totals[id];
@@ -233,14 +245,21 @@
         total.querySelector("b").textContent = totals ? bytes(totals.total) : "—";
         total.classList.toggle("muted", !totals?.total);
         const directions = row.querySelector(".traffic-directions");
-        directions.hidden = !totals || (!totals.total && row !== open);
-        if (!directions.hidden) {
+        // Keep zero counters inside the fold so the button itself never changes height on tap.
+        const asof = row.querySelector(".traffic-asof");
+        const meta = row.querySelector(".traffic-meta");
+        if (totals && !totals.total) {
+          if (directions.parentElement !== meta) meta.prepend(directions);
+        } else if (directions.parentElement === meta) asof.before(directions);
+        directions.hidden = !totals;
+        if (totals) {
           directions.querySelector(".traffic-rx b").textContent = bytes(totals.rx);
           directions.querySelector(".traffic-tx b").textContent = bytes(totals.tx);
         }
         // Only share the timestamp when it actually matches the row's counters.
-        row.querySelector(".traffic-asof").textContent = row === open ? source(totals) :
-          totals && totals.updated < latest ? "Обновлено " + dateTime(totals.updated) : "";
+        const stale = totals && totals.updated < latest;
+        asof.textContent = stale ? "Обновлено " + dateTime(totals.updated) : "";
+        meta.querySelector(".traffic-source").textContent = source(totals, stale);
         const live = row.querySelector(".traffic-live");
         live.hidden = !(open && period === 300 && samples.length);
         if (live.hidden) continue;
@@ -272,14 +291,17 @@
         if (!response.ok) throw new Error();
         const result = await response.json();
         if (ctrl.signal.aborted) return;
+        failed = false;
         data = result;
         if (long) history=result.history;
         if (open) showPrevious(open, result.previous);
         draw();
       } catch {
         if (ctrl.signal.aborted) return;
-        if (data) {data.online=false;draw();}
-        status.textContent = "Не удалось обновить статистику.";
+        failed = true;
+        if (data) draw();
+        else if (open) detail();
+        else listStatus.textContent = "Не удалось обновить статистику.";
       } finally {
         if (active() && open && period === 300 && !ctrl.signal.aborted) timer=setTimeout(poll,5000);
       }
@@ -289,8 +311,13 @@
       if (!open) return;
       open.querySelector(".traffic-row").setAttribute("aria-expanded","false");
       const box = open.querySelector(".traffic-detail");
-      box.hidden=true;
-      box.replaceChildren();
+      box.inert=true;
+      // Retain the canvas through collapse, including when the user reverses mid-transition.
+      const content = box.querySelector(".traffic-content");
+      const clear = () => { if (box.inert) content.replaceChildren(); };
+      const motion = box.getAnimations().find(a => a.transitionProperty === "grid-template-rows");
+      if (motion) motion.finished.then(clear, clear);
+      else clear();
       open=null; history=null; paused=false;
     }
 
@@ -299,16 +326,20 @@
       if (!btn) return;
       if (btn.matches(".traffic-row")) {
         const row = btn.closest(".diagnostic-interface"), same = row===open;
+        const wasLive = open && period === 300;
         close();
         if (!same) {
           open=row; started=Date.now();
           const box = row.querySelector(".traffic-detail");
-          box.append(template.content.cloneNode(true));
+          box.querySelector(".traffic-content").replaceChildren(template.content.cloneNode(true));
           period=Number(box.querySelector('[data-period][aria-pressed="true"]').dataset.period);
-          box.hidden=false;
+          box.inert=false;
           btn.setAttribute("aria-expanded","true");
-          detail();
         }
+        failed=false;
+        // The list already has the last snapshot. Only live sparklines need clearing.
+        if (wasLive && data) draw();
+        else detail();
         poll();
       } else if (btn.hasAttribute("data-pause")) {
         paused=!paused;
@@ -318,7 +349,7 @@
       } else if (btn.hasAttribute("data-period")) {
         for (const item of btn.parentElement.children) item.setAttribute("aria-pressed",String(item===btn));
         open.querySelector("output").hidden=true;
-        period=Number(btn.dataset.period); history=null; started=Date.now();
+        period=Number(btn.dataset.period); history=null; failed=false; started=Date.now();
         const pause = open.querySelector("[data-pause]");
         pause.hidden = period !== 300;
         if (paused) {
@@ -335,7 +366,13 @@
       draw();
     });
     for (const row of rows) visibility.observe(row,{attributes:true,attributeFilter:["hidden"]});
-    const resize = new ResizeObserver(draw);
+    // The fold changes the panel height every frame. Only width changes affect the charts.
+    let width;
+    const resize = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width === width) return;
+      width = entry.contentRect.width;
+      draw();
+    });
     resize.observe(panel);
     const theme = new MutationObserver(draw);
     theme.observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});

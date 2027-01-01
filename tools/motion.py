@@ -87,7 +87,7 @@ class MotionTests(StaticLiveServerTestCase):
         expect(rows.nth(2).locator(".traffic-total b")).to_have_text("—")
         first.locator(".traffic-row").click()
         expect(first.locator(".traffic-plot canvas")).to_be_visible()
-        expect(first.locator(".traffic-asof")).to_contain_text("Обновлено")
+        expect(first.locator(".traffic-source")).to_contain_text("Обновлено")
         zero.locator(".traffic-row").click()
         expect(first.locator(".traffic-detail")).to_be_hidden()
         expect(zero.locator(".traffic-directions")).to_be_visible()
@@ -130,6 +130,65 @@ class MotionTests(StaticLiveServerTestCase):
         expect(toggle.locator("svg")).to_be_visible()
         expect(page.locator("[data-interface-type-filter]")).to_be_hidden()
         expect(page.locator("[data-traffic-updated]")).to_be_visible()
+        self.assertFalse(self.errors)
+
+    def test_interface_history_motion(self):
+        for width, reduced in [(320, False), (390, False), (1280, True)]:
+            with self.subTest(width=width):
+                page = self.page(width, reduced=reduced, touch=width == 390)
+                page.goto(f"{self.live_server_url}/routers/{self.connection.router_id}/?interfaces={self.connection.pk}#network")
+                row = page.locator(".diagnostic-interface").first
+                button = row.locator(".traffic-row")
+                fold = row.locator(".traffic-detail")
+                expect(row.locator(".traffic-total b")).to_have_text("3 КБ")
+                page.wait_for_function("!document.activeViewTransition")
+                # Hold the reply until the opening transition has completely finished.
+                pending = []
+                page.route("**/interfaces/traffic/", lambda route: pending.append(route))
+                button.evaluate("el => el.scrollIntoView({block:'center'})")
+                origin = button.bounding_box()
+                duration = row.evaluate("""el => {
+                    el.querySelector('.traffic-row').click();
+                    const fold = el.querySelector('.traffic-detail');
+                    const motion = fold.getAnimations().find(a => a.transitionProperty === 'grid-template-rows');
+                    return motion?.effect.getTiming().duration || 0;
+                }""")
+                self.assertEqual(duration, 0 if reduced else 320)
+                fold.evaluate("el => Promise.all(el.getAnimations().map(a => a.finished))")
+                expect(fold.locator(".traffic-empty")).to_contain_text("Загружаем")
+                expect(page.locator("[data-traffic-status]")).to_be_hidden()
+                self.assertEqual(button.bounding_box(), origin)
+                before = fold.bounding_box()
+                self.assertEqual(len(pending), 1)
+                route = pending.pop()
+                if width == 320:
+                    reply = route.fetch()
+                    data = reply.json()
+                    data["previous"] = [dict(ended_by="boot", updated=data["now"] - 7200,
+                                             rx=2000, tx=2000, total=4000)]
+                    route.fulfill(json=data)
+                else:
+                    route.continue_()
+                expect(fold.locator("canvas")).to_be_visible()
+                expect(fold.locator("[data-period-total]")).to_have_text("Всего 2 КБ")
+                self.assertEqual(fold.bounding_box(), before)
+                self.assertEqual(button.bounding_box(), origin)
+                if width == 320:
+                    fold.locator(".traffic-previous summary").click()
+                    expect(fold.locator(".traffic-previous strong")).to_contain_text("4 КБ")
+                    fold.locator(".traffic-previous summary").click()
+                page.unroute("**/interfaces/traffic/")
+                button.evaluate("""el => {
+                    el.click();
+                    const fold = document.getElementById(el.getAttribute('aria-controls'));
+                    for (const motion of fold.getAnimations()) motion.currentTime = 120;
+                    el.click();
+                }""")
+                expect(fold.locator("canvas")).to_be_visible()
+                button.click()
+                expect(fold).to_be_hidden()
+                expect(fold.locator("canvas")).to_have_count(0)
+                page.close()
         self.assertFalse(self.errors)
 
     def test_drag_interfaces(self):

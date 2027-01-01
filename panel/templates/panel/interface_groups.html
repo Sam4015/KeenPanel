@@ -16,9 +16,6 @@
         <span class="traffic-rx"><span class="traffic-label">Принято</span><span aria-hidden="true">↓</span> <b>—</b></span>
         <span class="traffic-tx"><span class="traffic-label">Отправлено</span><span aria-hidden="true">↑</span> <b>—</b></span>
       </span>
-      {% if interface.uptime_display and interface.uptime_display != "Неизвестно" %}
-      <span class="interface-uptime">В работе {{ interface.uptime_display }}</span>
-      {% endif %}
       <span class="traffic-asof"></span>
       <span class="traffic-live" hidden>
         <span class="traffic-rx">↓ <b>—</b> Мбит/с</span>
@@ -27,7 +24,17 @@
       </span>
     </button>
   </div>
-  <div id="traffic-{{ c.pk }}-{{ forloop.counter }}" class="traffic-detail" hidden></div>
+  <div id="traffic-{{ c.pk }}-{{ forloop.counter }}" class="traffic-detail" inert>
+    <div class="traffic-clip">
+      <div class="traffic-meta">
+        {% if interface.uptime_display and interface.uptime_display != "Неизвестно" %}
+        <span class="interface-uptime">В работе {{ interface.uptime_display }}</span>
+        {% endif %}
+        <span class="traffic-source"></span>
+      </div>
+      <div class="traffic-content"></div>
+    </div>
+  </div>
 </div>
 {% empty %}
 <p class="diagnostic-interfaces-empty">Интерфейсы не получены. Проверьте адрес роутера и разрешения RCI.</p>
