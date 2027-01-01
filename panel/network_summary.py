@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from . import traffic
 from .models import NetworkSnapshot
-from .traffic_periods import JITTER
+from .traffic_periods import JITTER, summaries
 
 DAY = traffic.DAY
 STEP = DAY // 8
@@ -147,27 +147,99 @@ def expire_snapshots(now):
     NetworkSnapshot.objects.filter(stamp__lt=now - DAY - GAP).delete()
 
 
-def wan_key(items):
-    # Don't combine a physical port, its VLAN and a VPN carrying the same packets.
-    candidates = [k for k, item in items.items() if item.get("wan")]
-    primary = [k for k in candidates if items[k].get("default_route")]
-    candidates = primary or candidates
-    active = [k for k in candidates if items[k].get("status_key") == "online"]
-    candidates = active or candidates
-    if not candidates:
-        candidates = [k for k, v in items.items() if v["name"].casefold() in ("wan", "isp")]
-    return candidates[0] if len(candidates) == 1 else None
+# Only provider-facing transports may contribute. VPNs can also be marked
+# global/public or own the default route, so those flags alone are insufficient.
+WIRED = {"ethernet", "fastethernet", "gigabitethernet", "xgigabitethernet", "tengigabitethernet"}
+MOBILE = {"usbmodem", "usbqmi", "usblte", "usbmbim", "usbethernet", "usbcdc", "lte", "mobile", "5g", "4g"}
+UPLINKS = WIRED | MOBILE | {"vlan", "pppoe", "wifistation"}
 
 
-def wan_history(c, key, end):
+def transport(item):
+    kind = (item.get("type") or "").casefold()
+    if not kind:
+        device = (item.get("rci_id") or item["name"]).split("/")[-1]
+        kind = device.rstrip("0123456789").casefold()
+        if kind in ("isp", "wan"):
+            return "ethernet"
+    return kind
+
+
+def wan_links(items):
+    """Select independent uplinks, including backup lines, regardless of UI filters."""
+    aliases = {}
+    for key, item in items.items():
+        for alias in (item["name"], item.get("rci_id")):
+            if alias:
+                aliases[alias.casefold()] = key
+
+    selected = {}
+    identities = set()
+    for key, item in items.items():
+        kind = transport(item)
+        isp = item["name"].casefold() in ("wan", "isp")
+        if kind not in UPLINKS:
+            continue
+        if not item.get("wan", isp or item.get("default_route")):
+            continue
+        identity = (item.get("rci_id") or item["name"]).casefold()
+        if identity not in identities:
+            selected[key] = item
+            identities.add(identity)
+
+    # Walk through intermediate VLANs even when they have no Internet address.
+    carriers = set()
+    uncertain_types = set()
+    for key, item in selected.items():
+        seen = {key}
+        current = item
+        while True:
+            parent = current.get("parent") or current.get("rci_id", "").rpartition("/")[0]
+            target = aliases.get(parent.casefold())
+            if not target or target in seen:
+                break
+            carriers.add(target)
+            seen.add(target)
+            current = items[target]
+        # Old snapshots may lack a binding. Never double-count the possible
+        # carrier; retain known independent transports and flag the omission.
+        if transport(current) == "pppoe":
+            uncertain_types.update(WIRED | {"vlan"})
+        elif transport(current) == "vlan":
+            uncertain_types.update(WIRED)
+
+    links = {k: v for k, v in selected.items() if k not in carriers}
+    confirmed = {k: v for k, v in links.items() if transport(v) not in uncertain_types}
+    return confirmed, len(confirmed) < len(links)
+
+
+def wan_totals(links, totals):
+    sources = []
+    rx = tx = 0
+    stamps = []
+    for key, item in links.items():
+        reading = totals.get(key)
+        if reading:
+            rx += reading["rx"]
+            tx += reading["tx"]
+            stamps.append(reading["updated"])
+        sources.append(dict(key=key, name=item.get("description") or item["name"],
+                            status=item.get("status_key", "unknown"), label=item.get("status", ""),
+                            total=volume(reading["total"]) if reading else None))
+    if stamps:
+        return dict(sources=sources, incoming=rx, outgoing=tx, rx=volume(rx), tx=volume(tx),
+                    total=volume(rx+tx), updated=date(min(stamps)),
+                    partial=len(stamps) < len(links) or min(stamps) != max(stamps),
+                    observed=any(totals.get(k, {}).get("observed") for k in links))
+
+
+def wan_history(c, keys, end, breaks):
     start = end - DAY - GAP
-    # Limit the day view to one interface and retain missing observations.
-    frames = [(t, {key: data[key]} if key in data else {})
+    # Keep missing frames. Each counter must have two consecutive measurements
+    # in the same period before contributing to a time bucket.
+    frames = [(t, {k: data[k] for k in keys if k in data})
               for t, data in c.traffic_frames.filter(stamp__range=(start, end)).order_by("stamp")
               .values_list("stamp", "counters").iterator()]
-    breaks = [p.started for p in c.traffic_periods.filter(interface=key, started__range=(start, end))
-              .order_by("started") if p.state["reason"] != "initial"]
-    rows = traffic.history(frames, end, DAY, key, {key: breaks})["rows"]
+    rows = traffic.history(frames, end, DAY, keys, breaks)["rows"]
     bins = []
     for i in range(0, len(rows), 6):
         group = [r for r in rows[i:i+6] if r]
@@ -263,19 +335,22 @@ def dashboard(c):
     now = int(time())
     samples = list(c.network_snapshots.filter(stamp__range=(now-DAY-GAP, now)).order_by("stamp"))
     items = traffic.interface_map(c)
-    key = wan_key(items)
+    links, ambiguous = wan_links(items)
     end = samples[-1].stamp if samples else now
-    result = {"source": c.name, "wan_selected": bool(key),
+    result = {"source": c.name, "wan_keys": set(links), "wan_ambiguous": ambiguous,
               "missing_hosts": bool(samples and samples[-1].hosts is None)}
     if end <= now - DAY:
         end = now
-    bins = wan_history(c, key, end) if key else [None] * 8
+    bins = [None] * 8
+    if links:
+        totals, _, breaks = summaries(c, links, None, now, end - DAY - GAP)
+        result["wan"] = wan_totals(links, totals)
+        bins = wan_history(c, result["wan_keys"], end, breaks)
     start = end - DAY
     result.update(lan=inventory(samples, start), end=date(end))
     if any(bins):
         rx, tx, coverage = map(sum, zip(*(r for r in bins if r)))
-        result["wan"] = dict(name=items[key]["name"], rx=volume(rx), tx=volume(tx),
-                             total=volume(rx+tx), incoming=rx, outgoing=tx, partial=coverage < DAY)
+        result["wan_day"] = dict(total=volume(rx+tx), partial=ambiguous or coverage < DAY * len(links))
     points = []
     for i, row in enumerate(bins):
         t = start + (i+1)*STEP
@@ -288,7 +363,7 @@ def dashboard(c):
         points.append(dict(start=date(t-STEP), time=date(t), checked=date(sample.stamp) if sample else None,
                            usage=volume(row[0]+row[1]) if row else None,
                            amount=row[0]+row[1] if row else None, online=online,
-                           partial=row and row[2] < STEP))
+                           partial=row and (ambiguous or row[2] < STEP * len(links))))
     for field in ("amount", "online"):
         peak = max(p[field] or 0 for p in points) or 1
         for p in points:

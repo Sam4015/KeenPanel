@@ -181,8 +181,37 @@
       }
     }
 
+    // Live measurements already cover every interface, even filtered rows.
+    const card = panel.closest(".net-wan");
+    const uplinks = [...card.querySelectorAll("[data-wan-key]")];
+    function updateWan() {
+      const readings = uplinks.map(el => data.totals[el.dataset.wanKey]);
+      if (!readings.length || !readings.every(Boolean)) return;
+      const volumes = ["rx","tx"].map(key => readings.reduce((sum, r) => sum + r[key], 0));
+      const total = volumes[0] + volumes[1];
+      card.querySelector("[data-wan-total]").textContent = bytes(total);
+      card.querySelector("[data-wan-period]").textContent = readings.some(r => r.observed) ?
+        "С начала учёта" : "С подключения";
+      const bar = card.querySelector(".net-bar");
+      bar.hidden = !total;
+      card.querySelectorAll(".net-flow strong").forEach((el, i) => {
+        el.textContent = bytes(volumes[i]);
+        bar.children[i].hidden = !volumes[i];
+        bar.children[i].style.flex = String(volumes[i]);
+      });
+      uplinks.forEach((el, i) => {
+        const amount = el.querySelector("b");
+        if (amount) amount.textContent = bytes(readings[i].total);
+      });
+      const times = readings.map(r => r.updated);
+      const partial = Math.min(...times) !== Math.max(...times);
+      card.querySelector("[data-wan-stamp]").textContent =
+        (partial ? "Неполные данные · " : "") + "Обновлено " + dateTime(Math.min(...times));
+    }
+
     function draw() {
       if (!data || !network.open) return;
+      updateWan();
       const fresh = data.online && data.stamp && data.now-data.stamp <= 15;
       if (!open) status.textContent = "Нажмите на интерфейс, чтобы посмотреть историю";
       else if (period > 300) status.textContent = "Сохранённая история · замер раз в 3 часа";
@@ -315,11 +344,13 @@
     }, {once:true});
     if (active()) poll();
   }
+  let activityOpen = true;
   function mount() {
     document.querySelectorAll("[data-traffic-url]").forEach(init);
     document.querySelectorAll("[data-activity]").forEach(chart => {
       const section = chart.closest("details");
-      if (section && matchMedia("(min-width:781px)").matches) section.open = true;
+      section.open = activityOpen;
+      section.addEventListener("toggle", () => { activityOpen = section.open; });
       const buttons = chart.querySelectorAll("button");
       function select(button) {
         buttons.forEach(b => b.setAttribute("aria-pressed", String(b === button)));

@@ -154,7 +154,7 @@ class NetworkTests(TestCase):
             traffic.record(self.c, {WAN: [i*100, i*25], "Bridge::Home": [i*200, i*30]}, ts)
         result = net.dashboard(self.c)
         self.assertEqual(result["wan"]["total"], "1 КБ")
-        self.assertFalse(result["wan"]["partial"])
+        self.assertFalse(result["wan_day"]["partial"])
         self.assertEqual([(p["amount"], p["online"]) for p in result["points"]], [(125, 5)]*8)
         lan = result["lan"]
         self.assertEqual([d["name"] for d in lan["top"]], ["Test5", "Test4", "Test3"])
@@ -165,11 +165,101 @@ class NetworkTests(TestCase):
         self.c.delete()
         self.assertEqual(NetworkSnapshot.objects.get().connection, other)
 
-    def test_missing_periods_reset_reboot_and_no_ambiguous_wan(self):
-        self.c.interfaces_data = normalize_interfaces([UPLINK, dict(UPLINK, name="Second", id="ISP1")])
-        self.assertIsNone(net.wan_key(traffic.interface_map(self.c)))
-        self.c.interfaces_data[1]["default_route"] = True
-        self.assertEqual(net.wan_key(traffic.interface_map(self.c)), "PPPoE::Second")
+    def test_accumulated_ethernet_does_not_require_daily_history(self):
+        self.c.interfaces_data = normalize_interfaces([
+            dict(UPLINK, id="GigabitEthernet1", type="GigabitEthernet", name="ISP",
+                 description="Подключение Ethernet"),
+            dict(UPLINK, id="OpkgTun18", type="OpkgTun", name="usque", defaultgw=True),
+        ])
+        self.c.save()
+        traffic.record(self.c, {"GigabitEthernet::ISP": [499040000000, 61090000000],
+                                "OpkgTun::usque": [121810000000, 1130000000]}, self.now)
+        with patch("panel.traffic.exchange") as exchange:
+            page = self.client.get(self.path, secure=True)
+            self.assertContains(page, "560,13 ГБ")
+            self.assertContains(page, "С подключения")
+            self.assertContains(page, "Учтён в WAN", count=1)
+            self.assertContains(page, "OpkgTun::usque")
+            self.assertNotContains(page, "За 24 часа")
+            exchange.assert_not_called()
+        self.assertFalse(TrafficWatch.objects.exists())
+
+    def test_independent_uplinks_include_backups_but_not_tunnels_or_local_ports(self):
+        rows = [dict(UPLINK, id=t+"0", type=t, name=t, defaultgw=True)
+                for t in ("Wireguard", "AmneziaWG", "OpkgTun", "Proxy", "Bridge", "Port",
+                          "AccessPoint", "WifiMaster", "OpenVPN", "PPTP", "L2TP")]
+        rows += [dict(UPLINK, id="GigabitEthernet1", type="GigabitEthernet", name="ISP", defaultgw=True),
+                 dict(UPLINK, id="GigabitEthernet2", type="GigabitEthernet", name="Second"),
+                 dict(UPLINK, id="UsbLte0", type="UsbLte", name="LTE", connected=False),
+                 dict(UPLINK, id="WifiMaster0/WifiStation0", type="WifiStation", name="WISP"),
+                 dict(UPLINK, id="GigabitEthernet0", type="GigabitEthernet", name="Home",
+                      **{"security-level": "private"})]
+        self.c.interfaces_data = normalize_interfaces(rows)
+        self.c.hide_inactive_interfaces = True
+        self.c.hidden_interface_groups = ["WifiStation"]
+        self.c.save()
+        keys = {"GigabitEthernet::ISP", "GigabitEthernet::Second", "UsbLte::LTE", "WifiStation::WISP"}
+        for i in range(9):
+            ts = self.now - (8-i)*net.STEP
+            traffic.record(self.c, {key: [1000+i*10, 500+i*5] for key in traffic.interface_map(self.c)}, ts)
+        result = net.dashboard(self.c)
+        self.assertEqual(result["wan_keys"], keys)
+        self.assertEqual(result["wan"]["incoming"], 4*1080)
+        self.assertEqual(result["wan"]["outgoing"], 4*540)
+        self.assertEqual(result["wan_day"], {"total": "480 Б", "partial": False})
+        self.assertEqual([p["amount"] for p in result["points"]], [60]*8)
+        page = self.client.get(self.path, secure=True)
+        self.assertContains(page, "Подключений · 4")
+        self.assertContains(page, "Учтён в WAN", count=4)
+        self.assertContains(page, "6,48 КБ")
+        self.assertContains(page, "480 Б")
+
+    def test_pppoe_vlan_and_ethernet_share_one_counter(self):
+        self.c.interfaces_data = normalize_interfaces([
+            dict(UPLINK, id="GigabitEthernet1", name="ISP", type="GigabitEthernet"),
+            dict(UPLINK, id="GigabitEthernet1/Vlan24", name="Tagged", type="Vlan"),
+            dict(UPLINK, via={"id": "Tagged"}),
+            dict(UPLINK, id="Ethernet2", name="Other", type="Ethernet"),
+        ])
+        keys = {WAN, "Ethernet::Other"}
+        for i in range(2):
+            traffic.record(self.c, {key: [100+i*10, 5] for key in traffic.interface_map(self.c)},
+                           self.now - (1-i)*net.STEP)
+        result = net.dashboard(self.c)
+        self.assertEqual(result["wan_keys"], keys)
+        self.assertFalse(result["wan_ambiguous"])
+        self.assertEqual(result["wan"]["total"], "230 Б")
+        self.assertEqual(result["wan_day"], {"total": "20 Б", "partial": True})
+        self.c.interfaces_data[2].pop("parent")
+        result = net.dashboard(self.c)
+        self.assertTrue(result["wan_ambiguous"])
+        self.assertEqual(result["wan_keys"], {WAN})
+        self.assertEqual(result["wan"]["total"], "115 Б")
+
+    def test_missing_counters_and_resets_are_per_line(self):
+        self.c.interfaces_data = normalize_interfaces([UPLINK, dict(UPLINK, id="UsbQmi0", name="SIM", type="UsbQmi")])
+        sim = "UsbQmi::SIM"
+        traffic.record(self.c, {WAN: [0, 0]}, self.now-3*net.STEP)
+        result = net.dashboard(self.c)
+        self.assertEqual(result["wan"]["total"], "0 Б")
+        self.assertTrue(result["wan"]["partial"])
+        self.assertNotIn("wan_day", result)
+        traffic.record(self.c, {WAN: [80, 20], sim: [100, 100]}, self.now-2*net.STEP)
+        traffic.record(self.c, {WAN: [5, 1], sim: [120, 110]}, self.now-net.STEP)
+        traffic.record(self.c, {WAN: [6, 2], sim: [122, 111]}, self.now)
+        result = net.dashboard(self.c)
+        self.assertEqual(result["wan"]["total"], "241 Б")
+        self.assertEqual(result["wan_day"], {"total": "135 Б", "partial": True})
+        self.assertEqual([p["amount"] for p in result["points"][-3:]], [100, 30, 5])
+        self.assertEqual([p["partial"] for p in result["points"][-3:]], [True, True, False])
+
+    def test_two_pppoe_sessions_do_not_depend_on_the_default_route(self):
+        self.c.interfaces_data = normalize_interfaces([UPLINK, dict(UPLINK, name="Second", id="PPPoE1")])
+        for default in (False, True):
+            self.c.interfaces_data[1]["default_route"] = default
+            self.assertEqual(net.dashboard(self.c)["wan_keys"], {WAN, "PPPoE::Second"})
+
+    def test_missing_periods_reset_and_reboot(self):
         for i,n in enumerate([20, 10, None, 60, 120, 122]):
             hosts = None if n is None else net.normalize([dict(HOST, rxbytes=n, txbytes=0)], [])
             NetworkSnapshot.objects.create(connection=self.c, stamp=self.now-(5-i)*net.STEP, hosts=hosts,

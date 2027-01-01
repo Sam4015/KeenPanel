@@ -417,6 +417,16 @@ def _interface_uptime(seconds):
     return " ".join(parts)
 
 
+def _interface_parent(item):
+    # Store only an interface reference from the existing show/interface reply.
+    for field in ("parent", "parent-interface", "via", "underlying-interface", "underlying", "lower-layer"):
+        value = item.get(field)
+        if isinstance(value, dict):
+            value = value.get("id") or value.get("interface-name") or value.get("name")
+        if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,119}", value):
+            return value
+
+
 def normalize_interfaces(data):
     interfaces = []
     for item in _interface_records(data):
@@ -458,8 +468,10 @@ def normalize_interfaces(data):
             **({key: item[key] for key in ("channel", "band", "frequency")
                 if isinstance(item.get(key), (int, str)) and len(str(item[key])) < 20}
                if str(item.get("id", "")).startswith("WifiMaster") else {}),
-            **({"wan": True} if item.get("global") in (True, "yes", "true")
-               and item.get("security-level") == "public" else {}),
+            **({"parent": parent} if (parent := _interface_parent(item)) else {}),
+            **({"wan": item.get("security-level") == "public"
+                and item.get("global") in (True, "yes", "true")}
+               if "security-level" in item and ("global" in item or item["security-level"] != "public") else {}),
             **({"default_route": True} if item.get("defaultgw") in (True, "yes", "true")
                or item.get("default-gateway") in (True, "yes", "true") else {}),
             **({"ipv4": item["address"]} if isinstance(item.get("address"), str)

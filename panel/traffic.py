@@ -176,12 +176,14 @@ def margin(period):
 def history(frames, now, period, key, breaks=None):
     # Integrate each observation over its actual time range. Missing buckets
     # stay null; coverage prevents a short sample being treated as an entire day.
+    # For a WAN aggregate, coverage is measured in interface-seconds.
+    keys = {key} if isinstance(key, str) else key
     width = PERIODS[period]
     start = now - period
     rows = [None] * (period // width)
     peaks = [0, 0]
     for name, a, b, rx, tx in differences(frames, margin(period), breaks):
-        if key != name or b <= start or a >= now:
+        if name not in keys or b <= start or a >= now:
             continue
         for j, value in enumerate((rx, tx)):
             peaks[j] = max(peaks[j], round(value * 8 / (b - a)))

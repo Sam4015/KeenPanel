@@ -4,8 +4,8 @@
   {% if request.GET.edit == "client" or request.GET.edit == "access" %}
     <link rel="expect" href="#initial-client-dialog" blocking="render">
   {% endif %}
-  <link rel="stylesheet" href="{% static 'panel/traffic.css' %}?v=8">
-  <script src="{% static 'panel/traffic.js' %}?v=7" defer></script>
+  <link rel="stylesheet" href="{% static 'panel/traffic.css' %}?v=9">
+  <script src="{% static 'panel/traffic.js' %}?v=8" defer></script>
 {% endblock %}
 {% block title %}{{ client_title }}{% endblock %}
 {% block crumb %}Карточка клиента{% endblock %}
@@ -105,22 +105,38 @@
     </section>
     {% if interfaces %}
       <section class="card net-wan">
+        {% with wan=network_summary.wan %}
         <div class="between net-title">
           <h2><svg><use href="#i-pulse"/></svg>Трафик WAN</h2>
-          <small>{% if network_summary.wan.partial %}Часть суток{% else %}За 24 часа{% endif %}</small>
+          {% if wan %}<small data-wan-period>{% if wan.observed %}С начала учёта{% else %}С подключения{% endif %}</small>{% endif %}
         </div>
-        {% if network_summary.wan %}{% with wan=network_summary.wan %}
-        <div class="net-line net-total"><strong>{{ wan.total }}</strong><span>{{ wan.name }} · до {{ network_summary.end|date:"d.m H:i" }}</span></div>
-        {% if wan.incoming or wan.outgoing %}
-        <div class="net-bar" aria-hidden="true">
-          {% if wan.incoming %}<i style="flex:{{ wan.incoming|stringformat:'d' }}"></i>{% endif %}
-          {% if wan.outgoing %}<i class="sent" style="flex:{{ wan.outgoing|stringformat:'d' }}"></i>{% endif %}
+        {% if wan %}
+        <div class="net-line net-total">
+          <strong data-wan-total>{{ wan.total }}</strong>
+          {% if wan.sources|length == 1 %}<span data-wan-key="{{ wan.sources.0.key }}">{{ wan.sources.0.name }}</span>
+          {% else %}<span>Подключений · {{ wan.sources|length }}</span>{% endif %}
         </div>
-        {% endif %}
+        <div class="net-bar" aria-hidden="true"{% if not wan.incoming and not wan.outgoing %} hidden{% endif %}>
+          <i style="flex:{{ wan.incoming|stringformat:'d' }}"{% if not wan.incoming %} hidden{% endif %}></i>
+          <i class="sent" style="flex:{{ wan.outgoing|stringformat:'d' }}"{% if not wan.outgoing %} hidden{% endif %}></i>
+        </div>
         <div class="net-line net-flow"><span class="net-in">↓ Принято <strong>{{ wan.rx }}</strong></span><span class="net-out">↑ Отправлено <strong>{{ wan.tx }}</strong></span></div>
-        {% endwith %}{% else %}
-        <p class="net-note">{% if not interfaces.interfaces_data %}Ждём данные об интерфейсах.{% elif not network_summary.wan_selected %}Основной WAN не определён. Трафик можно посмотреть по каждому интерфейсу.{% else %}Для расчёта нужны два замера одного подключения. Панель выполнит их автоматически.{% endif %}</p>
+        {% if wan.sources|length > 1 %}
+        <div class="wan-sources">
+          {% for line in wan.sources %}
+          <div class="net-line" data-wan-key="{{ line.key }}">
+            <span><i class="status-led {{ line.status }}" role="img" aria-label="{{ line.label }}"></i> {{ line.name }}</span>
+            <b>{{ line.total|default:"Нет замера" }}</b>
+          </div>
+          {% endfor %}
+        </div>
         {% endif %}
+        <small class="wan-stamp" data-wan-stamp>{% if wan.partial %}Неполные данные · {% endif %}Обновлено {{ wan.updated|date:"d.m H:i" }}</small>
+        {% else %}
+        <p class="net-note">{% if not interfaces.interfaces_data %}Ждём данные об интерфейсах.{% elif not network_summary.wan_keys %}Не удалось определить интернет-подключения. Трафик доступен по каждому интерфейсу.{% else %}Ждём показания счётчиков WAN.{% endif %}</p>
+        {% endif %}
+        {% if network_summary.wan_ambiguous %}<p class="net-note">Не все подключения удалось сопоставить с портами. Возможные дубли исключены из суммы WAN.</p>{% endif %}
+        {% endwith %}
         <details class="network net-fold" id="network"{% if request.GET.interfaces %} open{% endif %}>
           <summary><svg><use href="#i-globe"/></svg><span class="grow">Сетевые интерфейсы</span>
             {% if interfaces.interfaces_data %}<small title="Активны {{ active_interfaces }} из {{ interfaces.interfaces_data|length }}">{{ interfaces.interfaces_data|length }}</small>{% endif %}<svg><use href="#i-right"/></svg>

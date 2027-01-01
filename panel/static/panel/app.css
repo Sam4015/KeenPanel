@@ -449,8 +449,8 @@ h1:has(> .count) { display:flex; align-items:center; gap:10px }
   .client-layout,.grid,.chart-grid { grid-template-columns:1fr }
   .client-column { display:contents }
   .client-layout .net-wan { order:1 }
-  .client-layout .net-lan { order:2 }
-  .client-layout .net-activity { order:3 }
+  .client-layout .net-activity { order:2 }
+  .client-layout .net-lan { order:3 }
   .table-head,.quick-links:not(:has(> *)) { display:none }
   .client-table { border-radius:17px }
   .client-row { grid-template-columns:1fr auto; gap:11px 6px; padding:16px 0; border:0 }

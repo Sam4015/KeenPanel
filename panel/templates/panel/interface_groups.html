@@ -6,7 +6,9 @@
       <span class="diagnostic-interface-name">
         <span class="status-led {{ interface.status_key }}" role="img" aria-label="Состояние интерфейса: {{ interface.status }}"></span>
         <strong>{{ interface.description|default:interface.name }}</strong>
-        <small>{{ interface.type|default:'Другие' }}{% if interface.link_mbps %} · {{ interface.link_mbps }} Мбит/с{% endif %}</small>
+        {% with key=interface.type|default:'Другие'|add:'::'|add:interface.name %}
+        <small>{{ interface.type|default:'Другие' }}{% if interface.link_mbps %} · {{ interface.link_mbps }} Мбит/с{% endif %}{% if key in network_summary.wan_keys %} · Учтён в WAN{% endif %}</small>
+        {% endwith %}
       </span>
       <span class="traffic-volume traffic-rx"><span>Принято</span><b>—</b></span>
       <span class="traffic-volume traffic-tx"><span>Отправлено</span><b>—</b></span>

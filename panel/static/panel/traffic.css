@@ -120,6 +120,13 @@
 .net-line b,.net-bytes { color:var(--text); font-weight:600; font-size:13px }
 .net-total { margin:12px 0 10px }
 .net-total strong { font-size:28px; line-height:1.24; letter-spacing:-1px }
+.net-total>span { overflow-wrap:anywhere }
+.wan-stamp { margin-top:10px; font-size:11px }
+.wan-sources { display:grid; gap:9px; border-top:1px solid var(--line); padding-top:12px; margin-top:14px }
+.wan-sources .net-line { flex-wrap:nowrap; color:var(--text); font-size:13px }
+.wan-sources .net-line>span { overflow-wrap:anywhere }
+.net-day-total { margin:2px 0 12px }
+.net-day-total strong { font-size:21px; letter-spacing:-.5px }
 .net-flow strong { font-size:inherit; color:inherit }
 .net-flow span { white-space:nowrap }
 .net-note { font-size:13px; color:var(--muted); margin:12px 0 0 }

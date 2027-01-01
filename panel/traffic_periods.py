@@ -86,7 +86,11 @@ def summary(period):
 
 def summaries(c, items, key, now, earliest):
     current, previous, breaks = {}, [], {}
-    relevant = Q(closed=False) | Q(interface=key) | Q(started__gte=now - 315)
+    # The dashboard needs all period boundaries for its selected uplinks.
+    if key is None:
+        relevant = Q(interface__in=list(items)) & (Q(closed=False) | Q(started__gte=earliest))
+    else:
+        relevant = Q(closed=False) | Q(interface=key) | Q(started__gte=now - 315)
     periods = c.traffic_periods.filter(relevant, updated__range=(now - RETENTION, now))
     for period in periods.order_by("started"):
         name = period.interface
