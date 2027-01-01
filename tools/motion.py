@@ -64,6 +64,9 @@ class MotionTests(StaticLiveServerTestCase):
         page.add_init_script("""
           window.addEventListener('pagereveal', event => {
             window.hasTransition = !!event.viewTransition;
+            // Same-page POST redirects deliberately skip the transition in base.html.
+            const from = window.navigation?.activation?.from?.url;
+            if (from && new URL(from).pathname === location.pathname) return;
             event.viewTransition?.ready.then(() => {
               window.timing = Object.fromEntries(document.getAnimations()
                 .filter(a => ["arrive", "depart"].includes(a.animationName))
@@ -81,6 +84,50 @@ class MotionTests(StaticLiveServerTestCase):
         page.goto(f"{self.live_server_url}/routers/{connection.router_id}/?interfaces={connection.pk}#network")
         page.locator(".interface-groups-list").evaluate("el => el.scrollIntoView()")
         page.wait_for_function("!document.activeViewTransition")
+
+    def test_firmware_controls(self):
+        offer = dict(firmware="5.1.10", firmware_update_version="5.2.2", firmware_update_available=True,
+                     firmware_update_at=timezone.now(), device_model="Viva (KN-1913)")
+        Connection.objects.filter(pk=self.connection.pk).update(**offer)
+        Router.objects.get(name="Офис").connections.create(
+            name="Office", endpoint="https://office.invalid", method="direct", status="online", **offer)
+        for width in (320, 390, 1280):
+            page = self.page(width, touch=width < 400)
+            page.wait_for_function("!document.activeViewTransition")
+            page.goto(self.live_server_url + "/clients/")
+            page.wait_for_function("!document.activeViewTransition")
+            tools = page.locator("[data-firmware-tools]")
+            expect(tools).to_be_hidden()
+            page.click('[data-filter="updates"]')
+            expect(tools).to_be_visible()
+            expect(page.locator("form.check").first).to_be_hidden()
+            expect(page.locator(".fw-check").first).to_be_visible()
+            self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+            all_routers = page.locator('[data-scope="all"]')
+            page.fill("[data-search]", "Дом")
+            expect(all_routers).to_be_disabled()
+            page.locator(".fw-install:visible").click()
+            dialog = page.locator("#firmware-confirm")
+            expect(dialog.locator("li")).to_have_count(1)
+            expect(dialog).to_contain_text("Дом")
+            page.get_by_role("button", name="Отмена").click()
+            expect(dialog).to_be_hidden()
+            page.fill("[data-search]", "")
+            all_routers.click()
+            expect(dialog.locator("li")).to_have_count(2)
+            if width == 1280:
+                dialog.get_by_role("button", name="Установить").click()
+                page.wait_for_url("**/clients/?updates=1")
+                page.wait_for_function("!document.activeViewTransition")
+                expect(tools).to_contain_text("Установка в очереди")
+                expect(all_routers).to_be_disabled()
+            else:
+                page.keyboard.press("Escape")
+                page.click('[data-filter="all"]')
+                expect(page.locator("form.check").first).to_be_visible()
+                expect(page.locator(".fw-install").first).to_be_hidden()
+            page.close()
+        self.assertEqual(self.errors, [])
 
     def test_compact_interface_list(self):
         page = self.page(320, touch=True)

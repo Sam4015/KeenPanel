@@ -33,6 +33,20 @@ class User(AbstractUser):
     syslog_enabled = models.BooleanField(default=False, editable=False)
 
 
+class FirmwareBatch(models.Model):
+    """One durable, ordered set of checks or confirmed upgrades per account."""
+    owner = models.OneToOneField(User, on_delete=models.CASCADE)
+    items = models.JSONField(default=list)
+    position = models.PositiveIntegerField(default=0)
+    failures = models.PositiveIntegerField(default=0)
+    phase = models.CharField(max_length=12)
+    message = models.CharField(max_length=400, blank=True)
+    created = models.DateTimeField(default=timezone.now)
+    updated = models.DateTimeField(auto_now=True)
+    due = models.DateTimeField(null=True, db_index=True)
+    deadline = models.DateTimeField(null=True)
+
+
 class RouterCertificate(models.Model):
     """Short-lived hints for re-enrolment. No plaintext names or credentials."""
     owner = models.ForeignKey(User, on_delete=models.CASCADE)

@@ -15,7 +15,7 @@
   <link rel="icon" type="image/svg+xml" sizes="any" href="{% static 'panel/pwa/v1/favicon.svg' %}">
   <link rel="apple-touch-icon" sizes="180x180" href="{% static 'panel/pwa/v1/apple-touch-icon-180.png' %}">
   <script src="{% static 'panel/pwa.js' %}?v=1" defer></script>
-  <link rel="stylesheet" href="{% static 'panel/app.css' %}?v=wireguard-client-ui-42">
+  <link rel="stylesheet" href="{% static 'panel/app.css' %}?v=wireguard-client-ui-43">
   {% if user.is_authenticated %}
   <style>@media (prefers-reduced-motion:no-preference) { @view-transition { navigation:auto } }</style>
   <script>
@@ -24,12 +24,11 @@
       const transition = event.viewTransition;
       if (!transition) return;
       const previous = window.navigation?.activation?.from;
-      if (!previous?.url || matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        transition.skipTransition();
-        return;
-      }
-      const from = new URL(previous.url);
-      if (from.pathname === location.pathname || document.querySelector("dialog[open]:not([data-auto-edit])")) {
+      const from = previous?.url && new URL(previous.url);
+      if (!from || matchMedia("(prefers-reduced-motion: reduce)").matches ||
+          from.pathname === location.pathname || document.querySelector("dialog[open]:not([data-auto-edit])")) {
+        // Skipping a same-page POST or a dialog transition rejects ready in Chromium.
+        transition.ready.catch(error => { if (error.name !== "AbortError") throw error; });
         transition.skipTransition();
         return;
       }
@@ -75,5 +74,5 @@
 </div>
 {% include "panel/create_dialog.html" with form=client_create_form %}
 {% endif %}
-<script src="{% static 'panel/app.js' %}?v=firmware-status-20261212-v8-client-ui-38" defer></script>
+<script src="{% static 'panel/app.js' %}?v=firmware-status-20261212-v8-client-ui-39" defer></script>
 </body></html>

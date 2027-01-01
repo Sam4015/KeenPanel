@@ -368,6 +368,26 @@ h1:has(> .count) { display:flex; align-items:center; gap:10px }
 .client-filters [data-filter=updates],.client-version { color:var(--purple) }
 .client-filters [data-filter=updates][aria-pressed=true] { background:var(--lilac) }
 .client-filters svg,.client-version svg { width:15px; height:15px }
+.fw-tools { margin:18px 0 12px }
+.fw-tools small { margin:0 }
+.fw-tools > small { margin-top:8px }
+.fw-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:8px }
+.fw-actions button { min-height:44px; height:100%; font-size:13px; padding-inline:6px }
+.fw-install { margin-left:auto; color:var(--purple); background:var(--lilac) }
+.fw-check:not([hidden]) ~ .check { display:none }
+#firmware-confirm ul { background:var(--surface); padding:0 14px; border-radius:14px; max-height:40dvh; overflow:auto }
+#firmware-confirm li { display:flex; justify-content:space-between; gap:12px; padding:12px 0 }
+#firmware-confirm li + li { border-top:1px solid var(--line) }
+#firmware-confirm strong { color:var(--purple); flex-shrink:0; max-width:50% }
+@media(min-width:781px) {
+  .fw-tools { display:grid; grid-template-columns:1fr minmax(320px,40%); align-items:center; gap:0 24px }
+  .fw-tools .between { justify-content:flex-start }
+  .fw-tools .fw-actions { margin:0 }
+  .fw-tools > small { grid-column:1/-1 }
+}
+@media(max-width:370px) {
+  .fw-actions button { font-size:12px; padding-inline:3px; gap:4px }
+}
 .client-table { padding:0 var(--pad) }
 .client-row,.table-head { display:grid; align-items:center; grid-template-columns:1.2fr 1fr 2fr 144px; gap:12px; padding:15px 0 }
 .table-head { font-size:12px; font-weight:600; color:var(--muted) }
@@ -383,16 +403,16 @@ h1:has(> .count) { display:flex; align-items:center; gap:10px }
 .client-system { font-size:13px; font-weight:600 }
 .client-version { font-size:12px; white-space:nowrap; margin-left:3px }
 .quick-links,.row-actions { display:flex; align-items:center; flex-wrap:wrap; gap:6px }
-.quick-links:not(:has(> *))::after { content:"—"; color:var(--muted) }
+.quick-links:not(:has(> :not([hidden])))::after { content:"—"; color:var(--muted) }
 .quick-links form { max-width:100% }
 .client-panel-link { min-height:36px; gap:5px; font-size:12px; padding:7px 10px; text-align:left; border-radius:10px; overflow-wrap:anywhere }
 .client-panel-link .app-symbol { background:none; color:inherit; width:16px; height:16px }
 .client-panel-link:has(.symbol-awg) { background:var(--lilac); color:var(--purple) }
 .client-panel-link:has(.symbol-hydra) { background:var(--foam); color:var(--teal) }
 .row-actions { justify-content:flex-end; flex-wrap:nowrap }
-.row-actions .check button { min-height:42px; gap:6px; white-space:nowrap }
+.row-actions :is(.check,.fw-check) button { min-height:42px; gap:6px; white-space:nowrap }
 .row-actions>.square { width:42px; min-height:42px }
-.row-actions .check svg { width:18px; height:18px }
+.row-actions :is(.check,.fw-check) svg { width:18px; height:18px }
 .client-options { margin-top:12px; background:var(--surface); border-radius:15px; padding:0 15px }
 .client-options h3 { margin:0; padding:14px 0 8px; border-top:1px solid var(--line) }
 .client-options .maintenance { margin:0; padding:10px 0 0 }
@@ -443,12 +463,12 @@ h1:has(> .count) { display:flex; align-items:center; gap:10px }
   .client-layout .net-wan { order:1 }
   .client-layout .net-activity { order:2 }
   .client-layout .net-lan { order:3 }
-  .table-head,.quick-links:not(:has(> *)) { display:none }
+  .table-head,.quick-links:not(:has(> :not([hidden]))) { display:none }
   .client-table { border-radius:17px }
   .client-row { grid-template-columns:1fr auto; gap:11px 6px; padding:16px 0; border:0 }
   .client-row:not([hidden]) ~ .client-row { border-top:1px solid var(--line) }
   .client-row .row-actions { grid-row:1; grid-column:2; gap:0 }
-  .row-actions .check button { width:42px }
+  .row-actions :is(.check,.fw-check) button { width:42px }
   .row-actions .check-label { display:none }
   .client-identity { display:flex; align-items:center; flex-wrap:wrap; gap:3px 12px }
   .client-state .online-label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }

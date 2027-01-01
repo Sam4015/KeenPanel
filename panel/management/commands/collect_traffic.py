@@ -8,6 +8,7 @@ from urllib.error import HTTPError
 from django.core.management.base import BaseCommand
 from django.db import connections
 
+from panel import firmware
 from panel.models import Connection, TrafficFrame, TrafficPeriod, TrafficWatch
 from panel.traffic_periods import RETENTION
 from panel.network_summary import expire_snapshots
@@ -92,10 +93,19 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         sessions, started, pending = {}, {}, {}
-        next_sweep = 0
-        with ThreadPoolExecutor(max_workers=6, thread_name_prefix="traffic") as pool:
+        next_sweep = next_firmware = next_daily = 0
+        firmware_job = None
+        # Reserve one slot for KeeneticOS. Catalog polling must not delay live charts.
+        with ThreadPoolExecutor(max_workers=7, thread_name_prefix="traffic") as pool:
             while True:
                 now, clock = int(time()), monotonic()
+                if (not options["once"] and clock >= next_firmware
+                        and (firmware_job is None or firmware_job.done())):
+                    if clock >= next_daily:
+                        daily = firmware.daily_checks()
+                        next_daily = clock + 900
+                    firmware_job = pool.submit(firmware.tick, daily)
+                    next_firmware = clock + 2
                 watching = set(TrafficWatch.objects.filter(until__gt=now).values_list("pk", flat=True))
                 if clock >= next_sweep:
                     expire_snapshots(now)

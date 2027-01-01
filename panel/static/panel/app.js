@@ -447,7 +447,9 @@ function bindInventory(signal) {
   const inventory = document.querySelector("[data-inventory]");
   const deleting = [...document.querySelectorAll("[data-deleting]")];
   if (inventory || deleting.length) {
-    const clients = document.querySelector("main").dataset.clientsUrl;
+    const clients = document.querySelector("main").dataset.clientsUrl +
+      (inventory?.hasAttribute("data-fw-revision") ? "?firmware=1" : "");
+    const busy = deleting.length || inventory?.hasAttribute("data-fw-busy");
     let checking = false, timer;
     async function checkInventory() {
       if (checking) return;
@@ -461,11 +463,12 @@ function bindInventory(signal) {
         const response = await fetch(clients, {headers: {Accept: "application/json"}, cache: "no-store",
           credentials: "same-origin", mode: "same-origin", redirect: "error", signal: controller.signal});
         if (!response.ok) return;
-        const {deleting: pending, paused = [], revision} = await response.json();
+        const {deleting: pending, paused = [], revision, firmware} = await response.json();
         if (signal.aborted || document.hidden || document.querySelector("dialog[open]")) return;
         if (deleting.some(row => !pending.includes(Number(row.dataset.deleting)))) {
-          location.replace(clients);
-        } else if ((inventory && revision && inventory.dataset.inventory !== revision) ||
+          location.replace(document.querySelector("main").dataset.clientsUrl);
+        } else if ((firmware && inventory?.dataset.fwRevision !== firmware) ||
+                   (inventory && revision && inventory.dataset.inventory !== revision) ||
                    deleting.some(row => row.hasAttribute("data-paused") !== paused.includes(Number(row.dataset.deleting)))) {
           await refreshContent();
         }
@@ -473,13 +476,13 @@ function bindInventory(signal) {
       finally {
         clearTimeout(timeout);
         checking = false;
-        if (!signal.aborted && !document.hidden) timer = setTimeout(checkInventory, deleting.length ? 4000 : 60000);
+        if (!signal.aborted && !document.hidden) timer = setTimeout(checkInventory, busy ? 4000 : 60000);
       }
     }
     document.addEventListener("visibilitychange", checkInventory, {signal});
     window.addEventListener("pageshow", event => { if (event.persisted) checkInventory(); }, {signal});
     signal.addEventListener("abort", () => clearTimeout(timer));
-    timer = setTimeout(checkInventory, deleting.length ? 1500 : 60000);
+    timer = setTimeout(checkInventory, busy ? 1500 : 60000);
   }
 
   document.querySelector("#client-delete form")?.addEventListener("submit", event => {
@@ -494,9 +497,47 @@ function bindInventory(signal) {
     const buttons = [...filters.querySelectorAll("[data-filter]")];
     const table = document.querySelector(".client-table");
     const rows = table.querySelectorAll("[data-client]");
+    const tools = document.querySelector("[data-firmware-tools]");
+    const empty = document.querySelector("[data-no-results]");
+    const noMatches = empty.textContent;
+    const all = tools?.querySelector("[data-fw-install]");
+    const canInstallAll = all && !all.disabled;
+    const actions = table.querySelectorAll("[data-fw-install], .fw-check, [data-fw-unavailable]");
+    if (tools) {
+      const dialog = document.getElementById("firmware-confirm");
+      const form = dialog.querySelector("form");
+      const offers = [...table.querySelectorAll("[data-fw-install]")];
+      for (const button of [all, ...offers]) {
+        button.addEventListener("click", () => {
+          const selected = button === all ? offers : [button];
+          if (selected.some(item => item.closest("[data-client]").hidden)) return;
+          const list = dialog.querySelector("[data-fw-list]");
+          list.replaceChildren();
+          for (const item of selected) {
+            const row = document.createElement("li");
+            const version = document.createElement("strong");
+            version.textContent = item.dataset.version;
+            row.append(item.dataset.name, version);
+            list.append(row);
+          }
+          dialog.querySelector("[data-fw-single]").hidden = selected.length !== 1;
+          dialog.querySelector("[data-fw-many]").hidden = selected.length === 1;
+          form.elements.scope.value = button.dataset.scope;
+          form.elements.approval.value = button.dataset.approval;
+          dialog.showModal();
+        });
+      }
+    }
     function applyFilter() {
       const term = search.value.trim().toLowerCase();
       const filter = search.dataset.activeFilter;
+      const updates = filter === "updates";
+      if (tools) {
+        tools.hidden = !updates;
+        for (const action of actions) action.hidden = !updates;
+        all.disabled = !canInstallAll || !!term;
+        tools.querySelector("[data-fw-search]").hidden = !term || !canInstallAll;
+      }
       let any = false;
       for (const row of rows) {
         const match = filter === "all" || row.dataset.status === filter ||
@@ -505,7 +546,8 @@ function bindInventory(signal) {
         if (!row.hidden) any = true;
       }
       table.hidden = !any;
-      document.querySelector("[data-no-results]").hidden = any;
+      empty.hidden = any;
+      empty.textContent = updates && !term ? "Нет найденных обновлений KeeneticOS." : noMatches;
     }
     function selectFilter(button) {
       search.dataset.activeFilter = button.dataset.filter;
