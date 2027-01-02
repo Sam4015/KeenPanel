@@ -88,6 +88,43 @@ def medium(host, station, mws, signal, radios):
     return "other"
 
 
+# Match model families, not a manufacturer or an OS shared by unrelated devices.
+# Specific types go first (Galaxy Tab, Android TV Box, Xiaomi Robot Vacuum).
+DEVICE_TYPES = (
+    ("Робот-пылесос", "vacuum", r"roborock|roomba|(?:robot ?)?vacuum|пылесос"),
+    ("ТВ-приставка", "box", r"tanix|(?:mi|tv) ?box|apple ?tv|fire ?tv|chromecast|set ?top ?box|тв приставка"),
+    ("Телевизор", "tv", r"tv|smart ?tv|телевизор|(?:lg ?)?webos ?tv|bravia|tcl (?:\d{2})?[cpq]\d+[a-z]*"),
+    ("Планшет", "tablet", r"ipad(?:air|pro|mini)?\d*|tablet|планшет|galaxy ?tab\w*|(?:xiaomi|redmi|mi) ?pad\d*"),
+    ("Ноутбук", "laptop", r"macbook(?:air|pro)?\d*|laptop|notebook|ноутбук|thinkpad|ideapad|xiaoxin(?:pro\d*)?|zenbook"),
+    ("Игровая консоль", "game", r"playstation\d*|ps[345]|xbox|nintendo|game ?console|консоль"),
+    ("Смартфон", "phone", r"iphone\d*(?:pro(?:max)?|plus|mini|se)?|(?:smart|mobile ?)?phone|смартфон|телефон|"
+                         r"galaxy ?[asmfz]\d+\w*|redmi ?(?:note ?)?\d+\w*|pixel ?\d+\w*"),
+    ("Компьютер", "desktop", r"desktop|computer|pc|imac|mac mini|компьютер"),
+    ("Роутер", "router", r"router|роутер|keenetic"),
+)
+
+
+def match_device(value):
+    value = value.casefold()
+    words = re.sub(r"[\W_]+", " ", value).strip()
+    for label, icon, pattern in DEVICE_TYPES:
+        if value == label.casefold() or re.search(rf"\b(?:{pattern})\b", words):
+            return label, icon
+    return "", "globe"
+
+
+def device_type(host):
+    # Resolve at read time so existing snapshots benefit without polling the router.
+    reported = (host.get("kind") or "").strip()
+    if reported.casefold() not in ("", "unknown", "other", "generic", "неизвестно", "другое", "-"):
+        label, icon = match_device(reported)
+        return label or reported, icon, False
+    label, icon = match_device(host["name"])
+    if not label and host.get("kind_hint"):
+        label, icon = match_device(host["kind_hint"])
+    return label, icon, bool(label)
+
+
 def normalize(hosts, stations, interfaces=()):
     radios = radio_bands(interfaces)
     wifi = {mac: row for row in stations if (mac := mac_address(row))
@@ -122,6 +159,12 @@ def normalize(hosts, stations, interfaces=()):
                         "kind": kind[:48] if isinstance(kind, str) else "",
                         "medium": medium(host, station, mws, signal, radios), "signal": signal,
                         "counts": traffic.byte_pair(host), "uptime": number(host.get("uptime"))}
+        # A custom display name can mask a useful hostname. Keep only its category.
+        hostname = host.get("hostname")
+        if isinstance(hostname, str) and hostname.strip()[:80] != name:
+            hint, _ = match_device(hostname.strip()[:80])
+            if hint:
+                devices[mac]["kind_hint"] = hint
     return devices if devices or not hosts else None
 
 
@@ -283,16 +326,6 @@ def date(stamp):
     return datetime.fromtimestamp(stamp, tz=timezone.get_current_timezone())
 
 
-def device_icon(host):
-    model = (host["kind"] + " " + host["name"]).casefold()
-    for icon, terms in (("laptop", ("macbook", "laptop", "ноутбук", "computer", "desktop")),
-                        ("phone", ("iphone", "phone", "телефон", "android", "xiaomi", "galaxy")),
-                        ("game", ("playstation", "xbox", "console", "nintendo"))):
-        if any(term in model for term in terms):
-            return icon
-    return "globe"
-
-
 def inventory(samples, start):
     latest = next((s for s in reversed(samples) if s.hosts is not None and s.stamp > start), None)
     if not latest:
@@ -308,7 +341,9 @@ def inventory(samples, start):
 
     def device(mac):
         host = known[mac]
-        return dict(mac=mac, icon=device_icon(host), name=host["name"] or host["ip"] or mac, ip=host["ip"], kind=host["kind"],
+        kind, icon, inferred = device_type(host)
+        return dict(mac=mac, icon=icon, name=host["name"] or host["ip"] or mac, ip=host["ip"], kind=kind,
+                    kind_inferred=inferred,
                     online=host["online"], signal=host["signal"] if host["online"] else None,
                     via=dict(MEDIA).get(host["medium"]), seen=date(last_seen[mac]) if mac in last_seen else None,
                     usage=volume(totals[mac]) if mac in totals else None)

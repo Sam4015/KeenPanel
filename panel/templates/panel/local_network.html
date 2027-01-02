@@ -65,7 +65,7 @@
         </summary>
         <div class="net-meta">
           <div class="net-line"><span>Статус</span><b class="{{ status }}">{{ label }}</b></div>
-          {% if host.kind %}<div class="net-line"><span>Тип устройства</span><b>{{ host.kind }}</b></div>{% endif %}
+          {% if host.kind %}<div class="net-line"><span>Тип устройства</span><b{% if host.kind_inferred %} title="Определено по имени устройства"{% endif %}>{{ host.kind }}</b></div>{% endif %}
           <div class="net-line"><span>IP</span><b>{{ host.ip|default:"Неизвестен" }}</b></div>
           <div class="net-line"><span>MAC</span><b>{{ host.mac }}</b></div>
           {% if host.signal %}<div class="net-line"><span>Сигнал</span><b>{{ host.signal }} дБм</b></div>{% endif %}

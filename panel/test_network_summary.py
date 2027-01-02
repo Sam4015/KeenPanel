@@ -146,6 +146,38 @@ class NetworkTests(TestCase):
         self.assertContains(response, 'data-device-filter="unknown"', count=1)
         self.assertContains(response, 'data-status="unknown" data-ip=', count=1)
 
+    def test_device_types_from_saved_names_without_router_access(self):
+        expected = {
+            "iPad": "Планшет", "iPhone": "Смартфон", "Lenovo xiaoxin pro14": "Ноутбук",
+            "roborock-vacuum": "Робот-пылесос", "Tanix w2": "ТВ-приставка", "TCL c7k": "Телевизор",
+            "MacBook Air": "Ноутбук", "Galaxy A54": "Смартфон", "Mi Box": "ТВ-приставка",
+            "iPhone SE": "Смартфон", "iPad mini": "Планшет", "Galaxy_Tab_S9": "Планшет",
+            "Xiaomi-Android-TV-Box": "ТВ-приставка", "LGwebOSTV": "Телевизор", "Xbox": "Игровая консоль",
+            "8c:35:92:57:fb:d8 - Основная - 2026-11-21 18:50": "", "Android": "", "Xiaomi": "", "headphones": "",
+        }
+        hosts = [dict(HOST, name=name, mac=f"02:00:00:00:ab:{i:02x}", active=i < 5)
+                 for i, name in enumerate(expected)]
+        net.save_snapshot(self.c, self.now, net.normalize(hosts, []))
+        with patch("panel.traffic.exchange") as exchange:
+            devices = net.dashboard(self.c)["lan"]["devices"]
+            self.assertEqual({d["name"]: d["kind"] for d in devices}, expected)
+            page = self.client.get(self.path, secure=True)
+            self.assertContains(page, "Тип устройства", count=sum(bool(v) for v in expected.values()))
+            self.assertContains(page, "Робот-пылесос")
+            exchange.assert_not_called()
+
+    def test_router_type_precedes_name_and_hostname_hint(self):
+        host = dict(HOST, name="Кухня", hostname="private-iPhone-12")
+        row = net.normalize([host], [])[MAC]
+        self.assertNotIn("private", str(row))
+        self.assertEqual(net.device_type(row), ("Смартфон", "phone", True))
+        row.update(name="Galaxy Tab S9", kind="unknown")
+        self.assertEqual(net.device_type(row), ("Планшет", "tablet", True))
+        row["kind"] = "Laptop"
+        self.assertEqual(net.device_type(row), ("Ноутбук", "laptop", False))
+        row["kind"] = "Сетевой принтер"
+        self.assertEqual(net.device_type(row), ("Сетевой принтер", "globe", False))
+
     def test_day_chart_and_ranking_are_separate_and_isolated(self):
         other = Connection.objects.create(router=self.router, name="Other")
         net.save_snapshot(other, self.now, net.normalize([dict(HOST, name="Foreign")], []))

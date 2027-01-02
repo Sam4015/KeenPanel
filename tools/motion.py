@@ -309,6 +309,7 @@ class MotionTests(StaticLiveServerTestCase):
             devices.locator('[data-device-filter="online"]').click()
             expect(rows).to_have_count(1)
             rows.locator("summary").click()
+            expect(rows.locator(".net-meta .net-line").filter(has_text="Тип устройства")).to_contain_text("Ноутбук")
             expect(rows.locator(".net-meta")).to_contain_text("3,21 ГБ")
             expect(rows.locator(".net-meta")).to_contain_text("-54 дБм")
             self.assertTrue(page.evaluate("refreshContent()"))
