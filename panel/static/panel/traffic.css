@@ -14,6 +14,32 @@
 .interface-modes { display:flex; background:var(--bg); border-radius:13px; padding:4px; margin-bottom:12px }
 .interface-modes button { flex:1; min-height:44px; border-radius:10px; font-size:13px; color:var(--muted) }
 .interface-modes [aria-pressed=true] { color:var(--blue); background:var(--soft) }
+.interface-alerts { display:flex; align-items:center; gap:8px; border-top:1px solid var(--line); padding:7px 0 }
+.interface-alerts strong { font-size:13px }
+.interface-alerts [data-alert-count] { margin-top:2px }
+.interface-bell { display:grid; place-items:center; width:44px; height:44px; flex:none; color:var(--blue); border-radius:12px }
+.interface-bell[aria-pressed=false] { color:var(--muted) }
+.interface-bell[aria-pressed=false] svg:first-child,.interface-bell:not([aria-pressed=false]) svg:last-child { display:none }
+.interface-bell:not([aria-pressed=false]) svg { fill:var(--soft) }
+.interface-bell[aria-pressed=mixed] { position:relative }
+.interface-bell[aria-pressed=mixed]::after {
+  content:""; position:absolute; top:7px; right:7px; width:7px; height:7px; background:var(--amber); border-radius:50%
+}
+.interface-bell:active { scale:.94 }
+.diagnostic-interface-summary { position:relative; align-items:stretch }
+.diagnostic-interface-summary .interface-bell { align-self:center; margin-right:-8px }
+/* Put the bell below the total only when the counters leave space for it. */
+.diagnostic-interface-summary:has(.traffic-row .traffic-directions:not([hidden])) .interface-bell {
+  position:absolute; right:0; bottom:0
+}
+.traffic-row:has(+.interface-bell):has(.traffic-directions:not([hidden])) { min-height:80px }
+.traffic-row:has(+.interface-bell) :is(.traffic-directions,.traffic-asof,.traffic-live) { margin-right:37px }
+.traffic-row:has(+.interface-bell):has(.traffic-directions:not([hidden])) :is(.traffic-total,svg) { align-self:start }
+.traffic-row:has(+.interface-bell):has(.traffic-directions:not([hidden])) svg { margin-top:2px }
+@media (prefers-reduced-motion:no-preference) {
+  .interface-bell { transition:color .18s,scale .15s }
+  .diagnostic-interface-name .status-led { transition:background-color .22s }
+}
 .interface-selection,.interface-category { border-top:1px solid var(--line) }
 .interface-selection,.interface-category summary,.interface-switches>div { display:flex; align-items:center; gap:9px }
 .interface-selection { min-height:50px }

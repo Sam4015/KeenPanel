@@ -7,6 +7,10 @@ from .notifications import record
 GROUPS = {"gigabitethernet", "xgigabitethernet", "opkgtun", "proxy", "wireguard", "pppoe"}
 
 
+def system_id(row):
+    return str(row.get("rci_id") or row.get("name") or "").strip()
+
+
 def inventory(rows):
     """Match stable RCI IDs, never a user-editable description or list position."""
     result = {}
@@ -14,7 +18,7 @@ def inventory(rows):
         if not isinstance(row, dict):
             continue
         kind = str(row.get("type") or "").strip().casefold()
-        name = str(row.get("rci_id") or row.get("name") or "").strip()
+        name = system_id(row)
         if kind in GROUPS and name:
             key = name.casefold()
             # Ambiguous entries within one snapshot are not evidence of a change.
@@ -26,6 +30,32 @@ def inventory(rows):
                     title = name
             result[key] = (title, row.get("status_key")) if key not in result else None
     return {key: value for key, value in result.items() if value}
+
+
+def alert_enabled(settings, key):
+    return settings.get("default", True) != (key in settings.get("exceptions", ()))
+
+
+def alert_map(router, connections):
+    # One physical interface can be visible through multiple access paths.
+    keys = {key for c in connections for key in inventory(c.interfaces_data or [])}
+    return {key: alert_enabled(router.interface_alerts, key) for key in keys}
+
+
+def card_rows(source, states, alerts):
+    """Overlay newer observations without altering RCI data or traffic keys."""
+    known = inventory(source.interfaces_data)
+    checked = source.interfaces_at.timestamp() if source.interfaces_at else 0
+    for row in source.interface_items:
+        name = system_id(row)
+        key = name.casefold()
+        item = dict(row, system_id=name)
+        if key in known and str(row.get("type") or "").strip().casefold() in GROUPS:
+            status, stamp = states.get(key, (None, 0))
+            if stamp > checked and status in ("online", "offline"):
+                item.update(status_key=status, status="Подключён" if status == "online" else "Отключён")
+            item.update(alert_key=key, alerts_enabled=alerts[key], observed_us=round(max(checked, stamp) * 1_000_000))
+        yield item
 
 
 def resolve(rows, label):
@@ -65,7 +95,7 @@ def observe(connection, changes, at, *, previous, source):
         if status not in ("online", "offline") or stamp <= seen:
             continue
         states[key] = [status, stamp]
-        if old is None or old == status:
+        if old is None or old == status or not alert_enabled(router.interface_alerts, key):
             continue
         emitted += 1
         online = status == "online"

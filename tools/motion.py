@@ -129,6 +129,53 @@ class MotionTests(StaticLiveServerTestCase):
             page.close()
         self.assertEqual(self.errors, [])
 
+    def test_interface_alerts(self):
+        c = self.connection
+        c.interfaces_data[1].update(rci_id="Wireguard2", description="AWGM WG Server")
+        c.save(update_fields=["interfaces_data"])
+        for width in (320, 1280):
+            page = self.page(width, touch=width == 320, reduced=width == 1280)
+            states = {}
+            page.route("**/wg/apps/status/", lambda route: route.fulfill(json={"apps": [], "interface_states": states}))
+            page.goto(f"{self.live_server_url}/routers/{c.router_id}/?interfaces={c.pk}#network")
+            page.wait_for_function("!document.activeViewTransition")
+            toggle = page.locator("[data-interface-type-filter-toggle]")
+            master = page.locator("[data-all-alerts]")
+            count = page.locator("[data-alert-count]")
+            first = page.locator('[data-alert-key="wg0"]')
+            restored = page.locator('[data-interface-id="Wireguard::wg1"]')
+            expect(restored).to_be_hidden()
+            expect(restored.locator("small").first).to_have_text("Wireguard2")
+            first.click()
+            expect(first).to_have_attribute("aria-pressed", "false")
+            expect(page.locator('.traffic-row[aria-expanded="true"]')).to_have_count(0)
+            toggle.click()
+            expect(count).to_have_text("Включено 18 из 19")
+            expect(master).to_have_attribute("aria-pressed", "mixed")
+            master.click()
+            expect(count).to_have_text("Включено 0 из 19")
+            expect(page.locator('[data-alert-key="ISP" i]')).to_have_attribute("aria-pressed", "false")
+            page.reload()
+            expect(first).to_have_attribute("aria-pressed", "false")
+            expect(restored).to_be_hidden()
+            for stamp, status, visible in [(2, "online", True), (1, "offline", True), (3, "offline", False)]:
+                states["wireguard2"] = [status, stamp]
+                with page.expect_response("**/wg/apps/status/"):
+                    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+                if visible:
+                    expect(restored).to_be_visible()
+                    expect(restored.locator(".status-led.online")).to_have_count(1)
+                else:
+                    expect(restored).to_be_hidden()
+            toggle.click()
+            expect(page.locator("[data-group-count]")).to_have_text("1 из 3")
+            master.click()
+            expect(count).to_have_text("Включено 19 из 19")
+            expect(first).to_have_attribute("aria-pressed", "true")
+            self.assertTrue(page.evaluate("document.body.scrollWidth <= innerWidth"))
+            page.close()
+        self.assertFalse(self.errors)
+
     def test_compact_interface_list(self):
         page = self.page(320, touch=True)
         page.goto(f"{self.live_server_url}/routers/{self.connection.router_id}/?interfaces={self.connection.pk}#network")

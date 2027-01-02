@@ -4,7 +4,7 @@
   {% if request.GET.edit == "client" or request.GET.edit == "access" %}
     <link rel="expect" href="#initial-client-dialog" blocking="render">
   {% endif %}
-  <link rel="stylesheet" href="{% static 'panel/traffic.css' %}?v=15">
+  <link rel="stylesheet" href="{% static 'panel/traffic.css' %}?v=16">
   <script src="{% static 'panel/traffic.js' %}?v=12" defer></script>
 {% endblock %}
 {% block title %}{{ client_title }}{% endblock %}

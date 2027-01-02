@@ -56,6 +56,7 @@ class RouterCertificate(models.Model):
 
 
 class Router(models.Model):
+    interface_alerts = models.JSONField(default=dict, blank=True, editable=False)
     owner = models.ForeignKey(User, on_delete=models.CASCADE, related_name="routers")
     name = models.CharField("Название", max_length=100)
     model = models.CharField("Модель", max_length=100, blank=True)

@@ -5,9 +5,11 @@
     <button type="button" class="traffic-row" aria-expanded="false" aria-controls="traffic-{{ c.pk }}-{{ forloop.counter }}">
       <span class="diagnostic-interface-name">
         <span class="status-led {{ interface.status_key }}" role="img" aria-label="Состояние интерфейса: {{ interface.status }}"></span>
-        <strong>{{ interface.description|default:interface.name }}</strong>
-        {% with key=interface.type|default:'Другие'|add:'::'|add:interface.name %}
-        <small>{{ interface.type|default:'Другие' }}{% if interface.link_mbps %} · {{ interface.link_mbps }} Мбит/с{% endif %}{% if key in network_summary.wan_keys %} <span class="interface-wan" title="Учтён в WAN">WAN</span>{% endif %}</small>
+        {% with key=interface.type|default:'Другие'|add:'::'|add:interface.name title=interface.description|default:interface.name %}
+        <strong>{{ title }}</strong>
+        {% if title != interface.system_id or interface.link_mbps or key in network_summary.wan_keys %}
+        <small>{% if title != interface.system_id %}{{ interface.system_id }}{% if interface.link_mbps %} · {% endif %}{% endif %}{% if interface.link_mbps %}{{ interface.link_mbps }} Мбит/с{% endif %}{% if key in network_summary.wan_keys %} <span class="interface-wan" title="Учтён в WAN">WAN</span>{% endif %}</small>
+        {% endif %}
         {% endwith %}
       </span>
       <span class="traffic-total"><span class="traffic-label">Всего</span><b>—</b></span>
@@ -23,6 +25,12 @@
         <span class="spark" aria-hidden="true"></span>
       </span>
     </button>
+    {% if interface.alert_key %}
+    <button class="interface-bell" type="button" data-alert-key="{{ interface.alert_key }}" data-observed-us="{{ interface.observed_us|stringformat:'d' }}"
+            aria-label="Уведомления о доступности {{ interface.system_id }}" aria-pressed="{{ interface.alerts_enabled|yesno:'true,false' }}">
+      <svg aria-hidden="true"><use href="#i-alert-on"/></svg><svg aria-hidden="true"><use href="#i-alert-off"/></svg>
+    </button>
+    {% endif %}
   </div>
   <div id="traffic-{{ c.pk }}-{{ forloop.counter }}" class="traffic-detail" inert>
     <div class="traffic-clip">
