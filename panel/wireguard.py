@@ -120,14 +120,17 @@ def reconcile(peers):
         for ip in payload["peers"].values():
             slot(ip)
         payload.update(slots=settings.WG_LAN_SLOTS, lan=settings.WG_LAN_IP)
-        # Only a saved application on the identified Home address needs a
-        # second /32. Existing hub requests are unchanged for ordinary peers.
+        # An active SSH session may need the same verified Home /32 as an app.
+        from .terminal_routes import binding, live_grants
+        terminals = set(live_grants().values_list("peer_id", "binding"))
         custom = {}
         for peer in peers:
             if not peer.enabled or peer.deleting:
                 continue
             destinations = {app.lan_ip for app in peer.apps.all() if app.lan_ip and app.lan_ip != settings.WG_LAN_IP}
-            if destinations and (lan := application_lan(peer)) in destinations:
+            lan = application_lan(peer, confirmed_only=True)
+            if lan and lan != settings.WG_LAN_IP and (
+                    lan in destinations or (peer.pk, binding(peer, lan)) in terminals):
                 custom[peer.public] = lan
         if custom:
             payload["app_lan"] = custom

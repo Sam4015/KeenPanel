@@ -1,6 +1,5 @@
 """Entware profiles and the single-use browser-to-gateway handoff."""
 import hashlib
-import json
 import re
 import secrets
 import uuid
@@ -18,16 +17,12 @@ from django.views.decorators.http import require_GET, require_POST
 from . import notifications, wg_origins, wg_views
 from .models import ProxyOrigin, TerminalGrant, TerminalProfile, WireGuardPeer
 from .secrets import encrypt_secret
+from .terminal_routes import binding, destination, home
 from .wireguard import HubError, slot
 
 PATH = "/.keen-terminal"
 ORIGIN_KEY = hashlib.sha256(b"KeenPanel dedicated terminal WSS v1").hexdigest()
 SESSION_LIMIT = 6
-
-
-def binding(peer):
-    return hashlib.sha256(json.dumps([peer.pk, peer.public, peer.ip, peer.router_id,
-                                      peer.router.owner_id]).encode()).hexdigest()
 
 
 def eligible(peer):
@@ -44,12 +39,12 @@ def eligible(peer):
 
 def peers(user):
     return WireGuardPeer.objects.filter(router__owner=user, deleting=False).select_related(
-        "router__wireguardlease", "terminal_profile")
+        "router__wireguardlease", "terminal_profile", "rci")
 
 
 def current_profile(peer):
     profile = getattr(peer, "terminal_profile", None)
-    if profile and hasattr(peer.router, "wireguardlease") and profile.binding == binding(peer):
+    if profile and hasattr(peer.router, "wireguardlease") and destination(peer, profile.binding):
         return profile
 
 
@@ -59,8 +54,10 @@ def index(request):
     clients = []
     for peer in peers(request.user).order_by("router__name"):
         profile = current_profile(peer)
+        lan = home(peer) if eligible(peer) else ""
         clients.append(dict(id=peer.router_id, name=peer.router.name, ip=getattr(peer, "ip", ""),
-                            available=eligible(peer), status=peer.tunnel[0], state=peer.tunnel[1],
+                            lan=lan, address=destination(peer, profile.binding) if profile else lan or getattr(peer, "ip", ""),
+                            automatic=peer.firewall_enabled, available=eligible(peer), status=peer.tunnel[0], state=peer.tunnel[1],
                             username=profile.username if profile else "", port=profile.port if profile else None,
                             profile=profile.pk if profile else None))
     error = ""
@@ -91,6 +88,7 @@ def issue(request, pk):
         return error("Данные входа изменились. Обновите список.", 409)
     if saved:
         username, port = profile.username, profile.port
+        address = destination(peer, profile.binding)
     elif request.POST.get("mode") == "manual":
         username, port = request.POST.get("username", "").strip(), request.POST.get("port", "")
         if not re.fullmatch(r"[a-zA-Z0-9._-]{1,64}", username):
@@ -98,6 +96,10 @@ def issue(request, pk):
         if not re.fullmatch(r"[0-9]{1,5}", port) or not 1 <= int(port) <= 65535:
             return error("Порт должен быть от 1 до 65535.")
         port = int(port)
+        lan = home(peer)
+        address = request.POST.get("address", lan or peer.ip)
+        if not address or address not in (peer.ip, lan):
+            return error("Адрес роутера изменился. Обновите список клиентов.", 409)
     else:
         return error("Выберите способ входа.")
     now = timezone.now()
@@ -109,11 +111,11 @@ def issue(request, pk):
         return error("Готовится защищённый адрес терминала. Повторите через несколько минут.", 503)
     ticket = secrets.token_urlsafe(32)
     TerminalGrant.objects.create(
-        peer=peer, binding=binding(peer), session_id=request.session.session_key, host_id=host,
+        peer=peer, binding=binding(peer, address), session_id=request.session.session_key, host_id=host,
         digest=hashlib.sha256(ticket.encode()).hexdigest(), expires=now + timedelta(seconds=45),
         profile_id_at_issue=profile.pk if profile else None, username=username, port=port,
         saved=saved, remember=not saved and request.POST.get("remember") == "yes")
-    return JsonResponse({"url": f"wss://{host}.{settings.WG_PROXY_DOMAIN}{PATH}", "ticket": ticket})
+    return JsonResponse({"url": f"wss://{host}.{settings.WG_PROXY_DOMAIN}{PATH}", "ticket": ticket, "address": address})
 
 
 @never_cache
@@ -138,9 +140,12 @@ def checked(**filters):
         close_old_connections()
     now = timezone.now()
     grant = TerminalGrant.objects.select_related(
-        "session", "peer__router__owner", "peer__router__wireguardlease", "peer__terminal_profile"
+        "session", "peer__router__owner", "peer__router__wireguardlease", "peer__terminal_profile", "peer__rci"
     ).filter(expires__gt=now, session__expire_date__gt=now, **filters).first()
-    if not grant or not eligible(grant.peer) or binding(grant.peer) != grant.binding:
+    if not grant or not eligible(grant.peer):
+        raise Denied
+    grant.address = destination(grant.peer, grant.binding)
+    if not grant.address:
         raise Denied
     owner = grant.peer.router.owner
     data = grant.session.get_decoded()
@@ -160,9 +165,17 @@ def redeem(host, ticket):
     grant = checked(host_id=host, digest=hashlib.sha256(ticket.encode()).hexdigest(), redeemed=False)
     now = timezone.now()
     if not TerminalGrant.objects.filter(pk=grant.pk, redeemed=False, expires__gt=now).update(
-            redeemed=True, expires=now + timedelta(hours=2)):
+            redeemed=True, expires=now + timedelta(minutes=3)):
         raise Denied
     return grant
+
+
+def keep_alive(grant_id):
+    # A gateway crash must not keep an abandoned firewall exception for hours.
+    grant = checked(pk=grant_id, redeemed=True)
+    now = timezone.now()
+    if grant.expires < now + timedelta(minutes=2):
+        TerminalGrant.objects.filter(pk=grant_id, expires__gt=now).update(expires=now + timedelta(minutes=3))
 
 
 def authenticated(grant_id, fingerprint, password):

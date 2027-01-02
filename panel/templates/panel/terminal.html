@@ -8,7 +8,7 @@
 <script defer src="{% static 'panel/vendor/terminal/xterm-6.0.0.js' %}"></script>
 <script defer src="{% static 'panel/vendor/terminal/fit-0.11.0.js' %}"></script>
 <script defer src="{% static 'panel/terminal-selection.js' %}?v=1"></script>
-<script defer src="{% static 'panel/terminal.js' %}?v=1"></script>
+<script defer src="{% static 'panel/terminal.js' %}?v=2"></script>
 {% endblock %}
 {% block content %}
 <div id="ssh-workspace">
@@ -28,6 +28,7 @@
     {% if not clients %}<div class="empty-state">Добавьте клиента с туннелем AmneziaWG, чтобы открыть терминал.</div>{% endif %}
     {% for c in clients %}
     <div class="row ssh-row" data-id="{{ c.id }}" data-name="{{ c.name }}" data-ip="{{ c.ip }}"
+         data-address="{{ c.address }}" data-lan="{{ c.lan }}" data-auto="{{ c.automatic|yesno:'yes,no' }}"
          data-username="{{ c.username }}" data-port="{{ c.port|default:'' }}" data-profile="{{ c.profile|default:'' }}"
          data-connect="{% url 'terminal_connect' c.id %}" data-forget="{% url 'terminal_forget' c.id %}">
       <button type="button" class="row grow ssh-identity">
@@ -74,6 +75,8 @@
     <div class="row ssh-destination"><svg><use href="#i-router"/></svg><strong></strong><small></small></div>
     <form method="post" autocomplete="off">
       {% csrf_token %}
+      <label id="ssh-address-label">Адрес подключения<select id="ssh-address"></select></label>
+      <small id="ssh-access"></small>
       <div class="ssh-fields">
         <label>Логин<input required maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false" id="ssh-user"></label>
         <label>Порт<input type="number" min="1" max="65535" required inputmode="numeric" id="ssh-port"></label>

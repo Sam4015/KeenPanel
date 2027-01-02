@@ -7,13 +7,13 @@ from django.test import override_settings
 from django.utils import timezone
 from playwright.sync_api import expect
 
-from panel.models import Router, TerminalProfile, WireGuardLease, WireGuardPeer
+from panel.models import Connection, Router, TerminalProfile, WireGuardLease, WireGuardPeer
 from panel.terminal import binding
 from panel.test_wireguard import CONFIG, KEY
 from tools import motion
 
 
-@override_settings(**CONFIG, SECURE_SSL_REDIRECT=False, SESSION_COOKIE_SECURE=False, CSRF_COOKIE_SECURE=False)
+@override_settings(**CONFIG, WG_LAN_SLOTS=8, SECURE_SSL_REDIRECT=False, SESSION_COOKIE_SECURE=False, CSRF_COOKIE_SECURE=False)
 class TerminalUI(motion.StaticLiveServerTestCase):
     browser = motion.MotionTests.__dict__["browser"]
     page = motion.MotionTests.page
@@ -31,6 +31,11 @@ class TerminalUI(motion.StaticLiveServerTestCase):
             WireGuardLease.objects.create(router=router, ip=f"10.77.0.{i+2}")
             peer = WireGuardPeer.objects.create(router=router, registered=True, public=str(i)+KEY[1:],
                                                  handshake=now, checked_at=now)
+            if i == 3:
+                peer.firewall_enabled = True
+                peer.save(update_fields=["firewall_enabled"])
+                Connection.objects.create(router=router, wg_peer=peer, method="vpn", interfaces_data=[
+                    {"rci_id": "Bridge0", "ipv4": "192.168.3.1/24"}])
             if i < 3:
                 TerminalProfile.objects.create(peer=peer, binding=binding(peer), username="root",
                                                port=222, fingerprint="demo", encrypted_password="unused")
@@ -43,7 +48,7 @@ class TerminalUI(motion.StaticLiveServerTestCase):
                 page.context.grant_permissions(["clipboard-read", "clipboard-write"])
                 page.route("**/terminal/", lambda r: r.fulfill(body=self.html, content_type="text/html"))
                 page.route("**/connect/", lambda r: r.fulfill(json={"url": "wss://test.invalid/.keen-terminal",
-                                                                    "ticket": "test"}))
+                                                                    "address": "192.168.3.1", "ticket": "test"}))
                 received, sockets = [], []
 
                 def serve(ws):
@@ -64,6 +69,9 @@ class TerminalUI(motion.StaticLiveServerTestCase):
                 expect(page.locator(".ssh-row")).to_have_count(4)
                 self.capture(page, f"list-{width}")
                 page.get_by_role("button", name="Настроить", exact=True).click()
+                expect(page.locator("#ssh-address")).to_have_value("192.168.3.1")
+                page.locator("#ssh-address").select_option("10.77.0.5")
+                page.locator("#ssh-address").select_option("192.168.3.1")
                 expect(page.locator("#ssh-save")).not_to_be_checked()
                 page.locator("#ssh-save-label").click()
                 expect(page.locator("#ssh-save")).not_to_be_checked()

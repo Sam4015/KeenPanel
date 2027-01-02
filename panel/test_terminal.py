@@ -1,5 +1,7 @@
 """Integration with an in-process SSH server. Never connect to a real router."""
 import asyncio
+import errno
+import json
 import socket
 import threading
 import uuid
@@ -15,7 +17,7 @@ from django.test import Client, TransactionTestCase, override_settings
 from django.utils import timezone
 
 from . import terminal, wg_proxy
-from .models import ProxyOrigin, Router, TerminalGrant, TerminalProfile, User, WireGuardLease, WireGuardPeer
+from .models import Connection, ProxyOrigin, Router, TerminalGrant, TerminalProfile, User, WireGuardLease, WireGuardPeer
 from .secrets import decrypt_secret
 from .test_wireguard import CONFIG, KEY
 
@@ -157,7 +159,7 @@ class TerminalTests(TransactionTestCase):
                         await ws.send_json({"ticket": auth["ticket"]})
                         msg = await ws.receive_json(timeout=7)
                         device.assert_called_once_with("10.77.0.2")
-                        self.assertEqual(addresses, [("10.77.0.2", 222)])
+                        self.assertEqual(addresses, [(auth["address"], 222)])
                         self.assertEqual(stub.attempts, [])
                         if failure == "key":
                             self.assertIn("Ключ SSH изменился", msg["message"])
@@ -225,3 +227,84 @@ class TerminalTests(TransactionTestCase):
                 async_to_sync(self.exchange)(auth, failure=reason)
                 self.assertFalse(TerminalGrant.objects.exists())
                 self.assertFalse(TerminalProfile.objects.exists())
+
+    @override_settings(WG_LAN_SLOTS=4)
+    def test_home_default_vpn_override_and_host_key_scope(self):
+        lan = "192.168.1.1"
+        rci = Connection.objects.create(router=self.router, wg_peer=self.peer, method="vpn",
+                                        interfaces_data=[{"rci_id": "Bridge0", "ipv4": lan + "/24"}])
+        for bad in ["127.0.0.1", "10.77.0.3", "192.168.1.21", ""]:
+            self.assertEqual(self.post(dict(LOGIN, address=bad)).status_code, 409)
+        auth = self.post(LOGIN).json()
+        self.assertEqual(auth["address"], lan)
+        async_to_sync(self.exchange)(auth)
+        profile = TerminalProfile.objects.get()
+        data = {"mode": "saved", "profile": profile.pk}
+        auth = self.post(dict(data, address=self.peer.ip)).json()
+        self.assertEqual(auth["address"], lan)
+        async_to_sync(self.exchange)(auth, saved=True)
+        other = self.post(dict(LOGIN, address=self.peer.ip, remember="no", profile=profile.pk)).json()
+        self.assertEqual(other["address"], self.peer.ip)
+        async_to_sync(self.exchange)(other)
+        auth = self.post(data).json()
+        rci.interfaces_data = [{"rci_id": "Bridge0", "ipv4": "192.168.1.254/24"}]
+        rci.save()
+        with self.assertRaises(terminal.Denied):
+            terminal.redeem(urlsplit(auth["url"]).hostname.split(".")[0], auth["ticket"])
+        self.assertEqual(self.post(data).status_code, 409)
+
+    @override_settings(WG_LAN_SLOTS=4)
+    def test_custom_home_routed_only_while_redeemed(self):
+        from .wireguard import inventory, reconcile
+        home = "192.168.42.1"
+        Connection.objects.create(router=self.router, wg_peer=self.peer, method="vpn",
+                                  interfaces_data=[{"rci_id": "Bridge0", "ipv4": home + "/24"}])
+        def routes():
+            with patch("panel.wireguard.socket.socket") as factory:
+                sock = factory.return_value.__enter__.return_value
+                sock.makefile.return_value.__enter__.return_value.readline.return_value = json.dumps(
+                    {"transport": "amneziawg-2.0", "public": KEY, "stats": {KEY: [0, 0, 0]}})
+                reconcile(inventory())
+                return json.loads(sock.sendall.call_args.args[0]).get("app_lan")
+        auth = self.post(LOGIN).json()
+        self.assertIsNone(routes())
+        grant = terminal.redeem(urlsplit(auth["url"]).hostname.split(".")[0], auth["ticket"])
+        self.assertEqual(routes(), {KEY: home})
+        terminal.release(grant.pk)
+        self.assertIsNone(routes())
+
+    def test_connect_problems_before_password_have_distinct_messages(self):
+        from .terminal_gateway import handshake, Failure
+        from unittest.mock import Mock
+        for exc, reason in [(ConnectionRefusedError(), "отклонено"), (TimeoutError(), "Нет ответа"),
+                            (OSError(errno.EHOSTUNREACH, "private"), "Нет маршрута")]:
+            sock = Mock()
+            sock.connect.side_effect = exc
+            with self.assertRaisesRegex(Failure, "192.168.1.1:222.*" + reason):
+                handshake(sock, "192.168.1.1", 222)
+
+    @override_settings(WG_LAN_SLOTS=4)
+    def test_gateway_revokes_temporary_access_after_failed_ssh_auth(self):
+        self.peer.firewall_enabled = True
+        self.peer.save()
+        Connection.objects.create(router=self.router, wg_peer=self.peer, method="vpn",
+                                  interfaces_data=[{"rci_id": "Bridge0", "ipv4": "192.168.1.1/24"}])
+        changes = []
+
+        def change(permit, operation):
+            changes.append((operation, permit.source, permit.destination, permit.port))
+            return "digest"
+
+        with patch("panel.terminal_access.RouterACL") as adapter:
+            api = adapter.return_value
+            api.device = "Wireguard1"
+            api.confirmed.return_value = True
+            api.state.manual.return_value = None
+            api.state.own.side_effect = lambda rule: (rule.fingerprint, rule.attached)
+            api.change.side_effect = change
+            async_to_sync(self.exchange)(self.post(LOGIN).json(), failure="auth", password="wrong")
+        self.assertEqual(changes, [(action, "10.77.0.1", "192.168.1.1", 222)
+                                   for action in ("create", "bind", "unbind", "remove")])
+        self.assertFalse(self.peer.permits.exists())
+        self.assertFalse(TerminalGrant.objects.exists())
+        self.assertFalse(TerminalProfile.objects.exists())

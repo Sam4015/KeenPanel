@@ -1,5 +1,6 @@
 """WSS terminal on the existing HTTPS gateway, with one SSH transport per tab."""
 import asyncio
+import errno
 import json
 from time import monotonic
 
@@ -8,7 +9,10 @@ from aiohttp import WSMsgType, web
 from asgiref.sync import sync_to_async
 from django.conf import settings
 
-from . import terminal, wg_transport
+from . import terminal, terminal_access, wg_transport
+from .wg_acl import FirewallError
+from .wg_onboarding import LoginBusy
+from .wireguard import HubError
 from .secrets import decrypt_secret
 from .wg_ssh import _transport_log, stop
 
@@ -41,8 +45,16 @@ def handshake(sock, ip, port):
     sock.settimeout(6)
     try:
         sock.connect((ip, port))
-    except OSError:
-        raise Failure("Нет связи с SSH. Проверьте порт Entware и доступ с адреса хаба через AmneziaWG.") from None
+    except ConnectionRefusedError:
+        raise Failure(f"{ip}:{port} · Соединение отклонено. Проверьте порт и запуск SSH в Entware.") from None
+    except TimeoutError:
+        raise Failure(f"{ip}:{port} · Нет ответа за 6 секунд. Проверьте туннель и правила доступа к SSH.") from None
+    except OSError as exc:
+        if exc.errno in (errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ENOKEY, errno.ENETDOWN):
+            raise Failure(f"{ip}:{port} · Нет маршрута через AmneziaWG. Проверьте туннель и адрес.") from None
+        if exc.errno in (errno.EACCES, errno.EPERM):
+            raise Failure(f"{ip}:{port} · Система запретила подключение к SSH.") from None
+        raise Failure(f"{ip}:{port} · Ошибка соединения через AmneziaWG.") from None
     ssh = paramiko.Transport(sock)
     ssh.set_log_channel(_transport_log.name)
     ssh.banner_timeout = ssh.auth_timeout = 7
@@ -68,6 +80,7 @@ def login(ssh, user, password, size):
 
 async def relay(ws, channel, grant_id):
     last_input = monotonic()
+    deadline = last_input + 7200
 
     async def to_browser():
         # A Paramiko channel poll fd wakes up on data or EOF, without a busy loop.
@@ -106,7 +119,9 @@ async def relay(ws, channel, grant_id):
             await asyncio.sleep(CHECK_SECONDS)
             if monotonic() - last_input >= IDLE_SECONDS:
                 raise Failure("Сеанс завершён после 15 минут бездействия.")
-            await sync_to_async(terminal.checked)(pk=grant_id, redeemed=True)
+            if monotonic() >= deadline:
+                raise Failure("Сеанс завершён через два часа. Подключитесь заново.")
+            await sync_to_async(terminal.keep_alive)(grant_id)
 
     tasks = [asyncio.create_task(fn()) for fn in (monitor, to_browser, to_router)]
     try:
@@ -121,10 +136,10 @@ async def relay(ws, channel, grant_id):
 
 async def session(ws, grant, sock):
     ssh, fingerprint = await asyncio.wait_for(
-        asyncio.to_thread(handshake, sock, grant.peer.ip, grant.port), 16)
+        asyncio.to_thread(handshake, sock, grant.address, grant.port), 16)
     try:
         profile = terminal.current_profile(grant.peer)
-        pinned = bool(profile and profile.port == grant.port)
+        pinned = bool(profile and profile.port == grant.port and profile.binding == grant.binding)
         if pinned and profile.fingerprint != fingerprint:
             raise Failure("Ключ SSH изменился. Вход заблокирован. Сверьте ключ на роутере перед заменой профиля.")
         if grant.saved and (not pinned or profile.username != grant.username):
@@ -160,6 +175,8 @@ async def connect(request, host_id):
     try:
         first = await control(ws, 8)
         grant = await sync_to_async(terminal.redeem)(host_id, first.get("ticket"))
+        await sync_to_async(terminal_access.prepare, thread_sensitive=False)(grant)
+        await sync_to_async(terminal.checked)(pk=grant.pk, redeemed=True)
         with wg_transport.device_socket(grant.peer.ip) as sock:
             try:
                 await session(ws, grant, sock)
@@ -167,7 +184,7 @@ async def connect(request, host_id):
                 stop(sock)
     except terminal.Denied:
         problem = "Сеанс недействителен. Откройте подключение заново."
-    except Failure as exc:
+    except (Failure, FirewallError, HubError, LoginBusy) as exc:
         problem = str(exc)
     except paramiko.AuthenticationException:
         problem = "Вход отклонён. Проверьте логин и пароль Entware."
@@ -178,7 +195,7 @@ async def connect(request, host_id):
         problem = "Соединение с терминалом прервано."
     finally:
         if grant:
-            await sync_to_async(terminal.release)(grant.pk)
+            await sync_to_async(terminal_access.close, thread_sensitive=False)(grant)
     if not ws.closed:
         try:
             if problem:

@@ -4,6 +4,7 @@
   const list = root.querySelector("#ssh-list");
   const rows = [...list.querySelectorAll(".ssh-row")];
   const edit = root.querySelector("#ssh-edit"), form = edit.querySelector("form");
+  const address = root.querySelector("#ssh-address");
   const user = root.querySelector("#ssh-user"), port = root.querySelector("#ssh-port");
   const password = root.querySelector("#ssh-password"), save = root.querySelector("#ssh-save");
   const forget = root.querySelector("#ssh-forget"), status = root.querySelector("#ssh-status");
@@ -59,7 +60,7 @@
       const d = row.dataset, saved = !!d.profile;
       const meta = row.querySelector(".ssh-meta");
       meta.querySelector("svg").toggleAttribute("hidden", !saved);
-      meta.querySelector("span").textContent = saved ? d.username + " · порт " + d.port : d.ip;
+      meta.querySelector("span").textContent = saved ? d.username + " · порт " + d.port : d.address;
       row.querySelector(".ssh-go").textContent = sessions.has(row) ? "Вернуться" : saved ? "Открыть" : "Настроить";
       row.querySelector(".ssh-edit").hidden = !saved;
       groups[saved ? 0 : 1].querySelector(".card").append(row);
@@ -76,7 +77,15 @@
     editing = row;
     const d = row.dataset;
     edit.querySelector("strong").textContent = d.name;
-    edit.querySelector(".ssh-destination small").textContent = d.ip;
+    edit.querySelector(".ssh-destination small").textContent = d.lan ? "" : "VPN · " + d.ip;
+    address.replaceChildren();
+    if (d.lan) address.add(new Option("Локальный IP · " + d.lan, d.lan));
+    address.add(new Option("IP туннеля · " + d.ip, d.ip));
+    address.value = d.address;
+    edit.querySelector("#ssh-address-label").hidden = !d.lan;
+    edit.querySelector("#ssh-access").textContent = d.auto === "yes" ?
+      "На время сеанса панель разрешит доступ к порту только хабу через AmneziaWG." :
+      "Автонастройка правил выключена. Порт должен быть доступен хабу через AmneziaWG.";
     user.value = d.username || "root";
     port.value = d.port || "222";
     save.checked = !!d.profile;
@@ -103,7 +112,7 @@
     const row = editing, secret = password.value;
     password.value = "";
     edit.close();
-    connect(row, {mode:"manual", username:user.value.trim(), port:port.value, remember:save.checked?"yes":"no"}, secret);
+    connect(row, {mode:"manual", address:address.value, username:user.value.trim(), port:port.value, remember:save.checked?"yes":"no"}, secret);
   };
   forget.onclick = async () => {
     const row = editing;
@@ -112,7 +121,7 @@
       row.dataset.name + "» будут удалены из панели. Активный сеанс завершится.", "", "Удалить")) return;
     try {
       await post(row.dataset.forget, {profile:row.dataset.profile});
-      Object.assign(row.dataset, {profile:"", username:"", port:""});
+      Object.assign(row.dataset, {profile:"", username:"", port:"", address:row.dataset.lan || row.dataset.ip});
       if (sessions.has(row)) end(sessions.get(row));
       render();
       message("Данные входа удалены.");
@@ -158,7 +167,7 @@
     for (let i=0; i<bytes.length; i+=16384) s.ws.send(bytes.subarray(i,i+16384));
   }
 
-  function create(row, ws, login, number) {
+  function create(row, ws, login, number, target) {
     const view = root.querySelector("#ssh-session").content.firstElementChild.cloneNode(true);
     const screen = view.querySelector(".ssh-screen"), tab = document.createElement("button");
     const dot = document.createElement("span"), label = document.createElement("span");
@@ -166,7 +175,7 @@
     label.textContent = row.dataset.name;
     tab.append(dot, label);
     tabs.querySelector(".row").append(tab);
-    view.querySelector("header strong").textContent = login + "@" + row.dataset.ip + " · " + number;
+    view.querySelector("header strong").textContent = login + "@" + target + " · " + number;
     root.querySelector("#ssh-sessions").append(view);
     const term = new Terminal({
       fontFamily:'"DejaVu Sans Mono", "Courier New", monospace',fontSize:14,scrollback:3000,
@@ -239,7 +248,7 @@
       const result = await post(d.connect, {...options, profile:d.profile});
       ws = new WebSocket(result.url);
       ws.binaryType = "arraybuffer";
-      s = create(row, ws, options.username || d.username, options.port || d.port);
+      s = create(row, ws, options.username || d.username, options.port || d.port, result.address);
       s.cancel = () => {
         clearTimeout(timer);
         secret = "";
@@ -248,7 +257,7 @@
       };
       message("Соединение с «" + d.name + "»…");
       ws.onopen = () => ws.send(JSON.stringify({ticket:result.ticket}));
-      timer = setTimeout(()=>finish("Время подключения истекло."), 99000);
+      timer = setTimeout(()=>finish("Время подключения истекло."), 150000);
       ws.onclose = () => finish(s.ready ? "Сеанс завершён." : "Не удалось подключиться к шлюзу SSH.");
       ws.onmessage = async event => {
         if (sessions.get(row) !== s) return;
@@ -271,7 +280,7 @@
           connecting = null;
           s.ready = true;
           if (options.remember === "yes") {
-            Object.assign(d,{profile:String(msg.profile),username:options.username,port:options.port});
+            Object.assign(d,{profile:String(msg.profile),username:options.username,port:options.port,address:result.address});
             render();
           }
           for (const node of [s.tab,s.view]) node.querySelector(".status-led").classList.add("online");

@@ -110,6 +110,85 @@ class FirewallTests(TestCase):
         self.assertNotIn("private-token", self.peer.firewall_message)
         return self.peer.firewall_message
 
+    def terminal_ticket(self, port=222):
+        from . import terminal
+        from urllib.parse import urlsplit
+        self.enterContext(patch("panel.terminal_access.close_old_connections"))
+        self.enterContext(patch("panel.terminal.close_old_connections"))
+        self.rci.interfaces_data = [{"rci_id": "Bridge0", "ipv4": LAN + "/24"}]
+        self.rci.save(update_fields=["interfaces_data"])
+        data = {"mode": "manual", "username": "root", "port": port}
+        response = self.client.post(f"/terminal/{self.peer.router_id}/connect/", data,
+                                    secure=True, HTTP_HOST=CONFIG["WG_PANEL_HOST"])
+        auth = response.json()
+        self.assertEqual(auth["address"], LAN)
+        return terminal.redeem(urlsplit(auth["url"]).hostname.split(".")[0], auth["ticket"])
+
+    def test_temporary_ssh_rule_per_session_and_shared_port(self):
+        from . import terminal_access
+        self.toggle()
+        first = self.terminal_ticket()
+        terminal_access.prepare(first)
+        self.assertEqual(len(self.commands), 2)
+        rule = self.peer.permits.get()
+        self.assertEqual((rule.device, rule.source, rule.destination, rule.port, rule.attached),
+                         ("Wireguard1", "10.77.0.1", LAN, 222, True))
+        second = self.terminal_ticket()
+        terminal_access.prepare(second)
+        self.sync()
+        terminal_access.close(first)
+        self.assertTrue(self.peer.permits.exists())
+        terminal_access.close(second)
+        self.assertFalse(self.peer.permits.exists())
+        self.assertEqual((self.rows, self.groups), ([RULE], [GROUP]))
+        self.assertEqual(len(self.commands), 4)
+        self.app(222)
+        self.sync()
+        other = self.terminal_ticket()
+        terminal_access.prepare(other)
+        terminal_access.close(other)
+        self.assertTrue(self.peer.permits.get().attached)
+
+    def test_terminal_respects_manual_rules_and_disabled_management(self):
+        from . import terminal_access
+        from .wg_acl import FirewallError
+        grant = self.terminal_ticket()
+        terminal_access.prepare(grant)
+        terminal_access.close(grant)
+        self.toggle()
+        grant = self.terminal_ticket(2222)
+        terminal_access.prepare(grant)
+        terminal_access.close(grant)
+        self.rows[0] = dict(RULE, action="deny")
+        grant = self.terminal_ticket(2222)
+        with self.assertRaisesRegex(FirewallError, "пересекающееся"):
+            terminal_access.prepare(grant)
+        terminal_access.close(grant)
+        self.assertFalse(self.commands)
+        self.assertFalse(self.peer.permits.exists())
+
+    def test_expired_terminal_rule_is_cleaned_even_after_gateway_crash(self):
+        from . import terminal_access
+        self.toggle()
+        grant = self.terminal_ticket()
+        terminal_access.prepare(grant)
+        self.peer.terminal_grants.update(expires=timezone.now() - timedelta(seconds=1))
+        sync_firewalls(due_before=timezone.now() - timedelta(hours=3), queue_only=True)
+        self.assertFalse(self.peer.permits.exists())
+        self.assertEqual((self.rows, self.groups), ([RULE], [GROUP]))
+
+    def test_terminal_cleanup_retries_on_rci_loss(self):
+        from . import terminal_access
+        self.toggle()
+        grant = self.terminal_ticket()
+        terminal_access.prepare(grant)
+        self.failure = "offline"
+        terminal_access.close(grant)
+        self.assertTrue(self.peer.permits.exists())
+        self.failure = ""
+        self.sync()
+        self.assertFalse(self.peer.permits.exists())
+
     def test_saved_https_then_confirm_link_and_revoke_only_owned_rule(self):
         self.rci.delete()
         router = self.peer.router
