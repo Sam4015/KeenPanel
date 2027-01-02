@@ -16,7 +16,10 @@ def target_key(app):
 
 
 def reserve(app):
-    key = target_key(app)
+    return reserve_key(target_key(app))
+
+
+def reserve_key(key):
     while True:
         current = ProxyOrigin.objects.filter(target=key).first()
         if current:

@@ -1,0 +1,101 @@
+{% extends "panel/base.html" %}
+{% load static %}
+{% block title %}Терминал{% endblock %}
+{% block crumb %}Терминал{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="{% static 'panel/vendor/terminal/xterm-6.0.0.css' %}">
+<link rel="stylesheet" href="{% static 'panel/terminal.css' %}?v=1">
+<script defer src="{% static 'panel/vendor/terminal/xterm-6.0.0.js' %}"></script>
+<script defer src="{% static 'panel/vendor/terminal/fit-0.11.0.js' %}"></script>
+<script defer src="{% static 'panel/terminal-selection.js' %}?v=1"></script>
+<script defer src="{% static 'panel/terminal.js' %}?v=1"></script>
+{% endblock %}
+{% block content %}
+<div id="ssh-workspace">
+  <header class="row page-head">
+    <span class="symbol"><svg><use href="#i-terminal"/></svg></span>
+    <div class="grow"><h1>Терминал</h1><small>Entware · AmneziaWG</small></div>
+  </header>
+  {% if gateway_error %}<p class="notice error">{{ gateway_error }}</p>{% endif %}
+  <div id="ssh-tabs" class="row wrap" hidden>
+    <div class="row grow wrap"></div>
+    <button type="button" class="square" aria-label="Выбрать клиента"><svg><use href="#i-plus"/></svg></button>
+  </div>
+  <div id="ssh-status" role="status" hidden></div>
+  <div id="ssh-list">
+    <section hidden><h2 class="row">Сохранённые <span class="ssh-count"></span></h2><div class="card"></div></section>
+    <section hidden><h2 class="row">Без сохранённого входа <span class="ssh-count"></span></h2><div class="card"></div></section>
+    {% if not clients %}<div class="empty-state">Добавьте клиента с туннелем AmneziaWG, чтобы открыть терминал.</div>{% endif %}
+    {% for c in clients %}
+    <div class="row ssh-row" data-id="{{ c.id }}" data-name="{{ c.name }}" data-ip="{{ c.ip }}"
+         data-username="{{ c.username }}" data-port="{{ c.port|default:'' }}" data-profile="{{ c.profile|default:'' }}"
+         data-connect="{% url 'terminal_connect' c.id %}" data-forget="{% url 'terminal_forget' c.id %}">
+      <button type="button" class="row grow ssh-identity">
+        <span class="client-row-avatar {{ c.status }}" aria-label="{{ c.state }}">{{ c.name|first|upper }}</span>
+        <span><strong>{{ c.name }}</strong>
+          <small class="ssh-meta"><svg><use href="#i-ssh-key"/></svg> <span></span></small>
+          {% if not c.available %}<small>Туннель недоступен</small>{% endif %}
+        </span>
+      </button>
+      <button type="button" class="secondary ssh-go" {% if not c.available or gateway_error %}disabled{% endif %}></button>
+      <button type="button" class="square ssh-edit" aria-label="Настройки входа · {{ c.name }}"><svg><use href="#i-more"/></svg></button>
+    </div>
+    {% endfor %}
+  </div>
+  <div id="ssh-sessions"></div>
+  <template id="ssh-session">
+    <section class="ssh-session">
+      <div class="ssh-console">
+        <header class="row">
+          <span class="status-led"></span><strong class="grow"></strong>
+          <button type="button" class="square ssh-max" aria-label="На весь экран"><svg><use href="#i-ssh-expand"/></svg></button>
+          <button type="button" class="square ssh-end" aria-label="Отключиться"><svg><use href="#i-ssh-power"/></svg></button>
+        </header>
+        <div class="ssh-screen"></div>
+        <div class="ssh-keys" aria-label="Клавиши">
+          <button aria-pressed="false">Ctrl</button><button>Tab</button><button>Esc</button>
+          <button>←</button><button>↑</button><button>↓</button><button>→</button>
+        </div>
+        <div class="ssh-clipboard" hidden>
+          <button data-copy>Копировать</button><button data-paste>Вставить</button>
+          <button data-select>Выделить всё</button><button data-clear aria-label="Снять выделение">×</button>
+        </div>
+        <span class="ssh-grip" hidden></span><span class="ssh-grip end" hidden></span>
+      </div>
+      <div class="between ssh-actions">
+        <button type="button" class="text-btn ssh-clients"><svg><use href="#i-router"/></svg>Клиенты</button>
+        <button type="button" class="text-btn ssh-paste">Вставить</button>
+        <button type="button" class="danger-text ssh-end">Отключиться</button>
+      </div>
+    </section>
+  </template>
+  <dialog id="ssh-edit" closedby="any">
+    <div class="between"><h2>Вход в Entware</h2><button class="dialog-close" data-dismiss aria-label="Закрыть">×</button></div>
+    <div class="row ssh-destination"><svg><use href="#i-router"/></svg><strong></strong><small></small></div>
+    <form method="post" autocomplete="off">
+      {% csrf_token %}
+      <div class="ssh-fields">
+        <label>Логин<input required maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false" id="ssh-user"></label>
+        <label>Порт<input type="number" min="1" max="65535" required inputmode="numeric" id="ssh-port"></label>
+      </div>
+      <small id="ssh-hint">Уточните порт SSH в Entware. 222 — пример.</small>
+      <label>Пароль<input id="ssh-password" type="password" maxlength="512" required autocomplete="new-password"></label>
+      <div class="app-password-switch">
+        <span id="ssh-save-label">Запомнить логин и пароль</span>
+        <input id="ssh-save" type="checkbox" role="switch" aria-labelledby="ssh-save-label">
+        <small>После успешного входа панель сохранит логин и порт, а пароль зашифрует на VPS.</small>
+      </div>
+      <button class="primary wide" type="submit">Подключиться</button>
+    </form>
+    <button class="danger-text wide" id="ssh-forget">Удалить сохранённые данные</button>
+  </dialog>
+  <dialog id="ssh-confirm" closedby="any">
+    <h2></h2><p></p><code></code>
+    <div class="client-dialog-actions"><button class="secondary" data-dismiss>Отмена</button><button class="primary"></button></div>
+  </dialog>
+  <dialog id="ssh-text" closedby="any">
+    <h2></h2><p></p><textarea rows="5" spellcheck="false" aria-label="Текст терминала"></textarea>
+    <div class="client-dialog-actions"><button class="secondary" data-dismiss>Закрыть</button><button class="primary">Вставить</button></div>
+  </dialog>
+</div>
+{% endblock %}

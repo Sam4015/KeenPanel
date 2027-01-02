@@ -22,6 +22,7 @@ from django.db import close_old_connections
 from django.utils import timezone
 from yarl import URL
 
+from . import terminal, terminal_gateway
 from .models import ProxyGrant, ProxyOrigin
 from .wg_origins import target_key
 from .secrets import encrypt_secret
@@ -451,6 +452,8 @@ async def dispatch(request):
         raise web.HTTPForbidden()
     host_id = match[1]
     path = request.raw_path
+    if path == terminal.PATH:
+        return await terminal_gateway.connect(request, host_id)
     if path == ENTRY:
         return await entry(request, host_id)
     if (not path.startswith("/") or path.startswith("//") or "\\" in path

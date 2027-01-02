@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 
 from django import forms
 from django.conf import settings
-from . import interface_events, network_summary, pwa, traffic, tunnel_history, wg_firewall, wg_health, wg_setup, wg_views, wireguard
+from . import interface_events, network_summary, pwa, terminal, traffic, tunnel_history, wg_firewall, wg_health, wg_setup, wg_views, wireguard
 from .wg_transport import router_lan
 from .client_summary import client_summary, connection_state, https_origin, latest
 
@@ -957,6 +957,9 @@ def settings_view(request):
 
 
 urlpatterns = [
+    path("terminal/", must_rotate(terminal.index), name="terminal"),
+    path("terminal/<int:pk>/connect/", must_rotate(terminal.issue), name="terminal_connect"),
+    path("terminal/<int:pk>/forget/", must_rotate(terminal.forget), name="terminal_forget"),
     path("manifest.webmanifest", pwa.manifest, name="manifest"),
     path("sw.js", pwa.worker, name="service_worker"),
     path("notifications/", must_rotate(messages.center), name="notifications"),

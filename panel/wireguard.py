@@ -17,7 +17,7 @@ from django.views.decorators.debug import sensitive_variables
 from deploy.wireguard.awg2 import TRANSPORT
 from .wg_config import render
 from .models import (DOMAIN_RE, Connection, PanelLink, ProxyGrant, RemovalNotice, RemovalResult,
-                     Router, RouterCertificate, WireGuardLease, WireGuardPeer)
+                     Router, RouterCertificate, TerminalProfile, WireGuardLease, WireGuardPeer)
 from .secrets import encrypt_secret, decrypt_secret
 
 
@@ -282,11 +282,13 @@ def change(router, operation, *, offline_key=None):
         peer.delete()
         return
     if operation == "rotate":
+        TerminalProfile.objects.filter(peer=peer).delete()
         new_keys(peer)
     else:
         peer.enabled = operation == "enable"
     peer.save(update_fields=["public", "encrypted_key", "handshake", "rx", "tx", "enabled"])
     ProxyGrant.objects.filter(app__peer=peer).delete()
+    peer.terminal_grants.all().delete()
     peer.apps.update(status="unknown", checked_at=None, check_started_at=None, check_message="")
     Connection.objects.filter(wg_peer=peer).update(
         status="unknown", checked_at=None, diagnostic_message="", firmware_update_available=None,

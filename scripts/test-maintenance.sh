@@ -87,6 +87,24 @@ echo '/* old release */' >>"$app/staticfiles/panel/app.css"
 bash "$app/scripts/update.sh" --source-ref "$2"
 check_receiver
 cmp panel/static/panel/app.css "$app/staticfiles/panel/app.css"
+# Exercise rollback and re-upgrade while the terminal is the only migration
+# after the recovery release. No real installation runs this disposable lab.
+if [[ "$parent" == 0041_terminal_profiles ]]; then
+    bash "$app/scripts/update.sh" --source-ref b5355be33894f98562c8db5f68d27ccdfb76b9fc
+    test ! -e "$app/panel/terminal.py"
+    check_receiver
+    check_data
+    runuser -u keenetic-webpanel -- python3 -I - "$data" <<'PYROLLBACK'
+import sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as db:
+    assert not db.execute("SELECT 1 FROM sqlite_master WHERE name LIKE 'panel_terminal%'").fetchone()
+    assert not db.execute("SELECT 1 FROM django_migrations WHERE app='panel' AND name='0041_terminal_profiles'").fetchone()
+PYROLLBACK
+    bash "$app/scripts/update.sh" --source-ref "$2"
+    test -f "$app/panel/terminal.py"
+    check_receiver
+    check_data
+fi
 cmp panel/static/panel/app.css "$app/panel/static/panel/app.css"
 pid=$(systemctl show -p MainPID --value keenetic-panel)
 bash "$app/scripts/update.sh" --source-ref "$2"
