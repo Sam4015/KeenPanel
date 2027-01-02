@@ -65,13 +65,21 @@ cat "$base/fullchain.pem" >> "$CURL_CA_BUNDLE"
 STUB
 chmod 700 "$lab"/{certbot,getent}
 cp /etc/ssl/certs/ca-certificates.crt "$lab/ca.crt"
+# Keep setup links out of CI output, including the resumed installation.
+check_first_login() {
+    local output="$lab/install-output"
+    sed -E 's|(/login/#setup=)[a-zA-Z0-9_-]{43}$|\1[redacted]|' | tee "$output"
+    tail -n 12 "$output" | grep -Fxq 'https://panel.example.invalid/login/#setup=[redacted]'
+    tail -n 12 "$output" | grep -Eq 'Логин +admin$'
+    tail -n 12 "$output" | grep -Eq 'Временный пароль +admin$'
+}
 labenv=(sudo env PATH="$lab:/usr/sbin:/usr/bin:/sbin:/bin" CURL_CA_BUNDLE="$lab/ca.crt")
 if [[ "$setup" == existing-vpn ]]; then
     if "${labenv[@]}" KP_WAIT_FOR_DNS=yes bash scripts/install.sh --domain panel.example.invalid </dev/null |
-            sed '/Временный пароль/d'; then exit 1; fi
+            sed '/#setup=/d'; then exit 1; fi
     sudo grep -Fxq "$network $port" "$app/.finish-install"
     before=$(sudo awg show wg-panel public-key)
-    "${labenv[@]}" bash "$app/scripts/finish-install.sh" </dev/null
+    "${labenv[@]}" bash "$app/scripts/finish-install.sh" </dev/null | check_first_login
     test "$before" = "$(sudo awg show wg-panel public-key)"
     test "$public" = "$(sudo awg show awg0 public-key)"
     test "$peer" = "$(sudo awg show awg0 peers)"
@@ -79,7 +87,7 @@ if [[ "$setup" == existing-vpn ]]; then
     sudo ip -4 route get 10.77.0.2 | grep -F 'dev awg0'
     sudo docker network inspect kp-test >/dev/null
 else
-    "${labenv[@]}" bash scripts/install.sh --domain panel.example.invalid </dev/null | sed '/Временный пароль/d'
+    "${labenv[@]}" bash scripts/install.sh --domain panel.example.invalid </dev/null | check_first_login
 fi
 sudo grep -Fxq "WG_NETWORK=$network" /etc/keen-wg/panel.env
 sudo grep -Fxq "WG_PORT=$port" /etc/keen-wg/hub.env

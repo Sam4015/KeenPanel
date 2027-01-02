@@ -5,13 +5,15 @@ from urllib.parse import urlsplit
 
 from django import forms
 from django.conf import settings
-from . import interface_events, network_summary, pwa, traffic, tunnel_history, wg_firewall, wg_health, wg_setup, wg_views, wireguard
+from . import interface_events, network_summary, pwa, terminal, traffic, tunnel_history, wg_firewall, wg_health, wg_setup, wg_views, wireguard
 from .wg_transport import router_lan
 from .client_summary import client_summary, connection_state, https_origin, latest
 
 from . import firmware as fw
 from . import notifications as messages
-from django.contrib.auth import views as auth_views
+from django.contrib.auth import update_session_auth_hash, views as auth_views
+from django.contrib.auth.forms import SetPasswordForm
+from .first_login import PanelLoginForm
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.db.models import Prefetch
@@ -52,21 +54,27 @@ def must_rotate(view):
 def login_view(request):
     return auth_views.LoginView.as_view(
         template_name="panel/login.html",
+        authentication_form=PanelLoginForm,
         redirect_authenticated_user=True,
     )(request)
 
 
 @login_required
 def change_password(request):
+    initial = request.user.must_change_password and request.session.get("initial_admin") == request.user.pk
+    password_form = SetPasswordForm if initial else AccountPasswordForm
     if request.method == "POST":
-        form = AccountPasswordForm(request.user, request.POST)
+        form = password_form(request.user, request.POST)
         if form.is_valid():
-            user = form.save()
+            user = form.save(commit=False)
             user.must_change_password = False
             user.save(update_fields=["password", "must_change_password"])
+            if initial:
+                request.session.pop("initial_admin", None)
+                update_session_auth_hash(request, user)
             return redirect("overview")
     else:
-        form = AccountPasswordForm(request.user)
+        form = password_form(request.user)
     return render(request, "panel/form.html", {"title": "Изменение пароля", "form": form, "forced": request.user.must_change_password})
 
 
@@ -957,6 +965,9 @@ def settings_view(request):
 
 
 urlpatterns = [
+    path("terminal/", must_rotate(terminal.index), name="terminal"),
+    path("terminal/<int:pk>/connect/", must_rotate(terminal.issue), name="terminal_connect"),
+    path("terminal/<int:pk>/forget/", must_rotate(terminal.forget), name="terminal_forget"),
     path("manifest.webmanifest", pwa.manifest, name="manifest"),
     path("sw.js", pwa.worker, name="service_worker"),
     path("notifications/", must_rotate(messages.center), name="notifications"),

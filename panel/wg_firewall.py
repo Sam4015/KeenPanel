@@ -9,6 +9,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from .models import ManagedPermit, WireGuardPeer
+from .terminal_routes import active_targets
 from .wg_acl import FirewallError, RouterACL, ensure, retire
 from .wg_wan import protect
 from .wg_removal import cleanup_profile
@@ -50,11 +51,34 @@ def reconcile(peer, *, opener=None):
     return f"WAN IPv4 · {wan} {apps}"
 
 
+def ensure_target(api, peer, source, ip, port, permit, *, before_bind=None):
+    if not permit:
+        label = "KPW" + secrets.token_hex(6).upper()
+        permit = ManagedPermit(peer=peer, label=label, device=api.device,
+                               source=source, destination=ip, port=port)
+        if api.state.own(permit)[0]:
+            raise FirewallError("Имя списка уже занято. Создание отменено.")
+        # Commit intent before sending any command. The next cycle recovers
+        # from a dropped connection or worker death at any stage.
+        permit.save(force_insert=True)
+    ensure(api, permit, before_bind=before_bind)
+
+
+def app_targets(peer):
+    if not peer.firewall_enabled or peer.deleting:
+        return set()
+    return {(ip or peer.ip, port) for ip, port in peer.apps.values_list("lan_ip", "port")}
+
+
+def retained_targets(peer):
+    # A worker may retain an existing terminal rule, never create one on its own.
+    return active_targets(peer) if peer.firewall_enabled else set()
+
+
 def reconcile_apps(peer, api=None, *, opener=None):
     if not peer.deleting and peer.firewall_enabled and not hasattr(peer, "rci") and not peer.permits.exists():
         return "Настройте RCI через AmneziaWG."
-    desired = set(peer.apps.values_list("lan_ip", "port")) if peer.firewall_enabled and not peer.deleting else set()
-    desired = {(ip or peer.ip, port) for ip, port in desired}
+    desired = app_targets(peer)
     managed = {(p.destination, p.port): p for p in peer.permits.all()}
     if not managed and not desired:
         return "Нет приложений для настройки." if peer.firewall_enabled else "Управляемых правил нет."
@@ -66,7 +90,7 @@ def reconcile_apps(peer, api=None, *, opener=None):
     api = api or RouterACL(peer, opener=opener)
     # Revocations precede new access. Never silently migrate to a different
     # source or tunnel. One tuple can be shared by HTTP and HTTPS.
-    for key in sorted(managed.keys() - desired):
+    for key in sorted(managed.keys() - desired - retained_targets(peer)):
         retire(api, managed[key])
     notes = []
     for ip, port in sorted(desired):
@@ -85,16 +109,7 @@ def reconcile_apps(peer, api=None, *, opener=None):
             reason = "ручное правило" if existing == "manual" else "конфликт правил, пропущено"
             notes.append(f"{ip}:{port} — {reason}")
             continue
-        if not permit:
-            label = "KPW" + secrets.token_hex(6).upper()
-            permit = ManagedPermit(peer=peer, label=label, device=api.device,
-                                   source=source, destination=ip, port=port)
-            if api.state.own(permit)[0]:
-                raise FirewallError("Имя списка уже занято. Создание отменено.")
-            # Commit intent before sending any command. The next cycle recovers
-            # from a dropped connection or worker death at any stage.
-            permit.save(force_insert=True)
-        ensure(api, permit)
+        ensure_target(api, peer, source, ip, port, permit)
     if not peer.firewall_enabled:
         return "Отзыв подтверждён. Управляемых правил нет."
     return " ".join([f"{api.device} · Привязано правил панели — {len(desired) - len(notes)}.", *notes])
@@ -106,7 +121,7 @@ def _revocation_due(peer):
     permissions = peer.permits.all()
     if not peer.firewall_enabled:
         return permissions.exists()
-    desired = {(ip or peer.ip, port) for ip, port in peer.apps.values_list("lan_ip", "port")}
+    desired = app_targets(peer) | retained_targets(peer)
     return any(key not in desired for key in permissions.values_list("destination", "port"))
 
 

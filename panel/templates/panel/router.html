@@ -13,6 +13,7 @@
 <div class="client-page" data-router-card {% if peer %}data-access-revision="{{ live.revision }}" {% endif %}{% if wg_connection %}data-await-access="{{ wg_connection.pk }}" data-access-state="{{ wg_connection.status }}" data-tunnel-state="{{ live.tunnel }}" {% endif %}data-app-status-url="{% url 'wg_app_statuses' router.pk %}">
   <div class="between back-row">
     <a class="back-link" href="{% url 'clients' %}"><svg><use href="#i-back"/></svg>Клиенты</a>
+    {% if peer %}<a class="text-btn" style="margin-left:auto" href="{% url 'terminal' %}?client={{ router.pk }}"><svg><use href="#i-terminal"/></svg>Терминал</a>{% endif %}
     <button class="square" type="button" data-open-router-rename-dialog aria-label="Изменить название и настройки клиента" aria-haspopup="dialog"><svg><use href="#i-edit"/></svg></button>
   </div>
   <div class="client-layout">

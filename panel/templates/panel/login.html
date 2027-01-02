@@ -6,9 +6,22 @@
   <div class="brand"><img class="brand-icon" src="{% static 'panel/pwa/v1/icon-192.png' %}" alt="">Keen<span>Panel</span></div>
   <h1>Вход в панель</h1><p class="muted">Управление роутерами и приложениями</p>
   <form method="post">{% csrf_token %}{{ form.non_field_errors }}
+    {% if form.errors and request.POST.setup_key %}<p>Для повторной попытки откройте ссылку из установщика ещё раз.</p>{% endif %}
     <label>Логин{{ form.username }}</label>{{ form.username.errors }}
     <label>Пароль{{ form.password }}</label>{{ form.password.errors }}
     <input type="hidden" name="next" value="{{ next }}"><button class="primary wide">Войти в панель <svg><use href="#i-right"/></svg></button>
   </form>
+  <script>
+    (() => {
+      // The private part stays out of HTTP request URLs and access logs.
+      const key = location.hash.match(/^#setup=([a-zA-Z0-9_-]{43})$/);
+      if (!key) return;
+      history.replaceState(history.state, "", location.pathname + location.search);
+      const form = document.querySelector(".login-card form");
+      form.elements.username.value = "admin";
+      form.addEventListener("formdata", event => event.formData.set("setup_key", key[1]));
+      document.querySelector(".login-card .muted").textContent = "Первый вход. Введите временный пароль из установщика.";
+    })();
+  </script>
 </section>
 {% endblock %}

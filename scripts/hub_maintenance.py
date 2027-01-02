@@ -310,6 +310,12 @@ def update(hub):
                 "-C", "/", *(str(p.relative_to("/")) for p in
                              [hub.env, CONF, LIB, DATA, *[app/n for n in MANAGED+["staticfiles", ".venv"]
                                                        if (app/n).exists()]]))
+            # Fail before switching releases if the archive is unreadable or incomplete.
+            run("tar", "-tzf", backup/"installation.tar.gz",
+                *(str(p.relative_to("/")) for p in (DB, hub.env, CONF/"hub.cred",
+                                                   app/"manage.py", app/"panel/models.py", app/"requirements.txt")))
+            run("gzip", "-t", backup/"installation.tar.gz")
+            print("Проверен архив установки, базы и конфигурации.", flush=True)
             database(DB, original)
             database(original, trial)
             if dependencies:

@@ -252,6 +252,32 @@ class LocalApp(models.Model):
         ]
 
 
+class TerminalProfile(models.Model):
+    """One trusted SSH identity per client. Never reuse it across tunnel generations."""
+    peer = models.OneToOneField(WireGuardPeer, on_delete=models.CASCADE, related_name="terminal_profile")
+    binding = models.CharField(max_length=64)
+    port = models.PositiveIntegerField()
+    username = models.CharField(max_length=64)
+    encrypted_password = models.TextField(editable=False)
+    fingerprint = models.CharField(max_length=64, editable=False)
+
+
+class TerminalGrant(models.Model):
+    """Single-use handoff between a CSRF-protected POST and the WSS gateway."""
+    session = models.ForeignKey("sessions.Session", on_delete=models.CASCADE)
+    peer = models.ForeignKey(WireGuardPeer, on_delete=models.CASCADE, related_name="terminal_grants")
+    binding = models.CharField(max_length=64)
+    host_id = models.UUIDField()
+    digest = models.CharField(max_length=64, unique=True)
+    expires = models.DateTimeField(db_index=True)
+    redeemed = models.BooleanField(default=False)
+    profile_id_at_issue = models.PositiveBigIntegerField(null=True)
+    saved = models.BooleanField()
+    remember = models.BooleanField()
+    username = models.CharField(max_length=64)
+    port = models.PositiveIntegerField()
+
+
 class ProxyOrigin(models.Model):
     host_id = models.UUIDField(primary_key=True)
     target = models.CharField(max_length=64, unique=True, null=True)

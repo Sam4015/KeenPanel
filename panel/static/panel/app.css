@@ -723,3 +723,8 @@ form.check[aria-busy=true] button { color:var(--blue) }
 @media (prefers-reduced-motion:reduce) {
   summary>svg:last-child { transition:none }
 }
+
+@media(max-width:980px) {
+  .mobile-nav:has(> :nth-child(5)) { grid-template-columns:repeat(5,1fr) }
+  .mobile-nav:has(> :nth-child(5)) :is(a,button) { font-size:clamp(10px,2.7vw,12px); line-height:1.15 }
+}

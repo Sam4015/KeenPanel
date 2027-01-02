@@ -221,19 +221,12 @@ systemctl enable --now keenetic-panel.service keenetic-check-status.timer keenet
 bash "$APP_DIR/scripts/install-traffic.sh" "$APP_DIR" "$APP_DIR/.venv" "$ENV_FILE" "$SERVICE_USER" "$SERVICE_USER"
 systemctl reload nginx
 
-echo
-run_as_app "$APP_DIR/.venv/bin/python" "$APP_DIR/manage.py" shell -c \
-    'import secrets
-from django.contrib.auth import get_user_model
-password = secrets.token_urlsafe(20)
-get_user_model().objects.create_superuser("admin", password=password, must_change_password=True)
-print("Первый вход — admin. Временный пароль:", password)'
+run_as_app "$APP_DIR/.venv/bin/python" "$APP_DIR/manage.py" first_login --create
 systemctl is-active --quiet keenetic-panel.service
 curl -q --fail --silent --show-error --retry 5 --retry-connrefused --retry-delay 1 --max-time 8 \
     --noproxy '*' --resolve "$DOMAIN:443:127.0.0.1" "https://$DOMAIN/login/" | grep -F 'KeenPanel</title>' >/dev/null
 echo
-echo "Панель доступна на https://$DOMAIN. При первом входе смените пароль."
-echo "Не публикуйте вывод установщика."
+echo "HTTPS работает. Данные для первого входа появятся в конце установки."
 install -m 0600 /dev/null "$APP_DIR/.finish-install"
 printf '%s %s\n' "$network" "$port" > "$APP_DIR/.finish-install"
 bash "$APP_DIR/scripts/finish-install.sh"

@@ -44,6 +44,7 @@ if ! grep -q '^WG_PROXY_DOMAIN=' "$conf"; then
         [[ -n "$base" && "$base" == "$wildcard" ]]
     }
     if ! dns_ready; then
+        echo "Для входа до завершения установки выполните sudo bash $app/scripts/first-login.sh"
         echo "Панель и туннель работают. Для приложений добавьте у DNS-провайдера запись типа A."
         echo "Имя  *.$domain"
         echo "IPv4  ${base:-тот же, что у $domain}"
@@ -90,6 +91,7 @@ for unit in keenetic-panel.service keenetic-traffic.service keen-wg.service keen
 done
 test "$(awg show wg-panel listen-port)" = "$port"
 test "$(awg show "kwg-lan-$((slots - 1))" listen-port)" = "$last"
-unlink "$pending"
 echo "Готово. KeenPanel, AmneziaWG 2.0 и HTTPS-прокси работают на https://$domain"
 echo "Проверьте доступность UDP $port–$last у провайдера VPS. Нажмите «Добавить объект» в панели."
+bash "$app/scripts/first-login.sh"
+unlink "$pending"
