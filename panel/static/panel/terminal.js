@@ -4,7 +4,6 @@
   const list = root.querySelector("#ssh-list");
   const rows = [...list.querySelectorAll(".ssh-row")];
   const edit = root.querySelector("#ssh-edit"), form = edit.querySelector("form");
-  const address = root.querySelector("#ssh-address");
   const user = root.querySelector("#ssh-user"), port = root.querySelector("#ssh-port");
   const password = root.querySelector("#ssh-password"), save = root.querySelector("#ssh-save");
   const forget = root.querySelector("#ssh-forget"), status = root.querySelector("#ssh-status");
@@ -54,15 +53,19 @@
     return result;
   }
 
+  function hasSavedLogin(d) {
+    return !!d.profile && d.renew !== "yes";
+  }
   function render() {
     const groups = list.querySelectorAll("section");
     for (const row of rows) {
-      const d = row.dataset, saved = !!d.profile;
+      const d = row.dataset, saved = hasSavedLogin(d);
       const meta = row.querySelector(".ssh-meta");
       meta.querySelector("svg").toggleAttribute("hidden", !saved);
       meta.querySelector("span").textContent = saved ? d.username + " · порт " + d.port : d.address;
       row.querySelector(".ssh-go").textContent = sessions.has(row) ? "Вернуться" : saved ? "Открыть" : "Настроить";
-      row.querySelector(".ssh-edit").hidden = !saved;
+      row.querySelector(".ssh-edit").hidden = !d.profile;
+      meta.hidden = !saved && !d.address;
       groups[saved ? 0 : 1].querySelector(".card").append(row);
     }
     for (const group of groups) {
@@ -77,20 +80,17 @@
     editing = row;
     const d = row.dataset;
     edit.querySelector("strong").textContent = d.name;
-    edit.querySelector(".ssh-destination small").textContent = d.lan ? "" : "VPN · " + d.ip;
-    address.replaceChildren();
-    if (d.lan) address.add(new Option("Локальный IP · " + d.lan, d.lan));
-    address.add(new Option("IP туннеля · " + d.ip, d.ip));
-    address.value = d.address;
-    edit.querySelector("#ssh-address-label").hidden = !d.lan;
+    edit.querySelector(".ssh-destination small").textContent = d.address ?
+      "Локальный IP · " + d.address : "Нет локального IP";
     edit.querySelector("#ssh-access").textContent = d.auto === "yes" ?
       "На время сеанса панель разрешит доступ к порту только хабу через AmneziaWG." :
       "Автонастройка правил выключена. Порт должен быть доступен хабу через AmneziaWG.";
     user.value = d.username || "root";
     port.value = d.port || "222";
-    save.checked = !!d.profile;
+    save.checked = hasSavedLogin(d);
     password.value = "";
-    edit.querySelector("#ssh-hint").textContent = d.profile ?
+    edit.querySelector("#ssh-hint").textContent = d.renew === "yes" ?
+      "Адрес подключения изменился. Для входа по локальному IP введите данные Entware заново." : d.profile ?
       "Для замены данных введите пароль повторно. Разовый вход не изменит профиль." :
       "222 — пример. Укажите порт SSH Entware на роутере.";
     if (sessions.has(row)) edit.querySelector("#ssh-hint").textContent += " Новый вход завершит текущий сеанс.";
@@ -112,7 +112,7 @@
     const row = editing, secret = password.value;
     password.value = "";
     edit.close();
-    connect(row, {mode:"manual", address:address.value, username:user.value.trim(), port:port.value, remember:save.checked?"yes":"no"}, secret);
+    connect(row, {mode:"manual", username:user.value.trim(), port:port.value, remember:save.checked?"yes":"no"}, secret);
   };
   forget.onclick = async () => {
     const row = editing;
@@ -121,7 +121,7 @@
       row.dataset.name + "» будут удалены из панели. Активный сеанс завершится.", "", "Удалить")) return;
     try {
       await post(row.dataset.forget, {profile:row.dataset.profile});
-      Object.assign(row.dataset, {profile:"", username:"", port:"", address:row.dataset.lan || row.dataset.ip});
+      Object.assign(row.dataset, {profile:"", username:"", port:"", renew:"no"});
       if (sessions.has(row)) end(sessions.get(row));
       render();
       message("Данные входа удалены.");
@@ -245,7 +245,7 @@
       }
     }
     try {
-      const result = await post(d.connect, {...options, profile:d.profile});
+      const result = await post(d.connect, {...options, profile:d.profile, address:d.address});
       ws = new WebSocket(result.url);
       ws.binaryType = "arraybuffer";
       s = create(row, ws, options.username || d.username, options.port || d.port, result.address);
@@ -280,7 +280,7 @@
           connecting = null;
           s.ready = true;
           if (options.remember === "yes") {
-            Object.assign(d,{profile:String(msg.profile),username:options.username,port:options.port,address:result.address});
+            Object.assign(d,{profile:String(msg.profile),username:options.username,port:options.port,renew:"no"});
             render();
           }
           for (const node of [s.tab,s.view]) node.querySelector(".status-led").classList.add("online");
@@ -298,7 +298,7 @@
     row.querySelector(".ssh-identity").onclick = go.onclick = () => {
       if (go.disabled) return;
       if (sessions.has(row)) return show(sessions.get(row));
-      if (row.dataset.profile) connect(row,{mode:"saved"});
+      if (hasSavedLogin(row.dataset)) connect(row,{mode:"saved"});
       else configure(row);
     };
   }
@@ -313,6 +313,6 @@
   if (initial) {
     initial.scrollIntoView({block:"center"});
     initial.querySelector(".ssh-go").focus();
-    if (!initial.dataset.profile && !initial.querySelector(".ssh-go").disabled) configure(initial);
+    if (!hasSavedLogin(initial.dataset) && !initial.querySelector(".ssh-go").disabled) configure(initial);
   }
 })();

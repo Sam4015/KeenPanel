@@ -34,10 +34,10 @@ class TerminalUI(motion.StaticLiveServerTestCase):
             if i == 3:
                 peer.firewall_enabled = True
                 peer.save(update_fields=["firewall_enabled"])
-                Connection.objects.create(router=router, wg_peer=peer, method="vpn", interfaces_data=[
-                    {"rci_id": "Bridge0", "ipv4": "192.168.3.1/24"}])
+            Connection.objects.create(router=router, wg_peer=peer, method="vpn", interfaces_data=[
+                {"rci_id": "Bridge0", "ipv4": "192.168.3.1/24"}])
             if i < 3:
-                TerminalProfile.objects.create(peer=peer, binding=binding(peer), username="root",
+                TerminalProfile.objects.create(peer=peer, binding=binding(peer, "192.168.3.1"), username="root",
                                                port=222, fingerprint="demo", encrypted_password="unused")
         self.html = self.client.get("/terminal/", secure=True, HTTP_HOST=CONFIG["WG_PANEL_HOST"]).content
 
@@ -69,9 +69,14 @@ class TerminalUI(motion.StaticLiveServerTestCase):
                 expect(page.locator(".ssh-row")).to_have_count(4)
                 self.capture(page, f"list-{width}")
                 page.get_by_role("button", name="Настроить", exact=True).click()
-                expect(page.locator("#ssh-address")).to_have_value("192.168.3.1")
-                page.locator("#ssh-address").select_option("10.77.0.5")
-                page.locator("#ssh-address").select_option("192.168.3.1")
+                expect(page.locator("#ssh-edit select")).to_have_count(0)
+                expect(page.locator(".ssh-destination")).to_contain_text("Локальный IP · 192.168.3.1")
+                expect(page.locator("#ssh-workspace")).not_to_contain_text("10.77.0.")
+                name = page.locator(".ssh-destination strong")
+                original = name.text_content()
+                name.evaluate("(el) => el.textContent = 'ДлинноеИмяРоутера'.repeat(3)")
+                self.assertTrue(page.locator("#ssh-edit").evaluate("el => el.scrollWidth <= el.clientWidth"))
+                name.evaluate("(el, text) => el.textContent = text", original)
                 expect(page.locator("#ssh-save")).not_to_be_checked()
                 page.locator("#ssh-save-label").click()
                 expect(page.locator("#ssh-save")).not_to_be_checked()

@@ -23,7 +23,8 @@
 #ssh-edit .app-password-switch {margin:17px 0}
 #ssh-edit .danger-text {margin-top:10px}
 .ssh-fields {display:grid;grid-template-columns:1fr 30%;gap:10px}
-.ssh-destination {margin-top:16px;color:var(--blue)}
+.ssh-destination {margin:16px 0 6px;color:var(--blue);flex-wrap:wrap;row-gap:4px}
+.ssh-destination strong {max-width:calc(100% - 36px);overflow-wrap:anywhere}
 .ssh-destination small {margin:0 0 0 auto;flex:none}
 #ssh-confirm code {display:block;white-space:pre-wrap;word-break:break-all;border-radius:10px;padding:12px;background:var(--surface)}
 #ssh-confirm code:empty {display:none}

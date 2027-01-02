@@ -11,7 +11,7 @@ from .wireguard import HubError, network, synchronize
 
 
 def custom_route(grant):
-    return grant.address not in (grant.peer.ip, settings.WG_LAN_IP)
+    return grant.address != settings.WG_LAN_IP
 
 
 def prepare(grant):

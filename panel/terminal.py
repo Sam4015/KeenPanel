@@ -42,6 +42,11 @@ def peers(user):
         "router__wireguardlease", "terminal_profile", "rci")
 
 
+def stored_id(peer):
+    # An obsolete profile can be deleted or replaced, never reused for a different endpoint.
+    return getattr(getattr(peer, "terminal_profile", None), "pk", None)
+
+
 def current_profile(peer):
     profile = getattr(peer, "terminal_profile", None)
     if profile and hasattr(peer.router, "wireguardlease") and destination(peer, profile.binding):
@@ -54,12 +59,19 @@ def index(request):
     clients = []
     for peer in peers(request.user).order_by("router__name"):
         profile = current_profile(peer)
-        lan = home(peer) if eligible(peer) else ""
-        clients.append(dict(id=peer.router_id, name=peer.router.name, ip=getattr(peer, "ip", ""),
-                            lan=lan, address=destination(peer, profile.binding) if profile else lan or getattr(peer, "ip", ""),
-                            automatic=peer.firewall_enabled, available=eligible(peer), status=peer.tunnel[0], state=peer.tunnel[1],
+        ready = eligible(peer)
+        lan = home(peer) if ready else ""
+        reason = ""
+        if not ready:
+            reason = "Туннель недоступен"
+        elif not settings.WG_LAN_SLOTS:
+            reason = "На хабе не настроен доступ к локальным адресам."
+        elif not lan:
+            reason = "Локальный IP не подтверждён. Обновите данные в карточке клиента."
+        clients.append(dict(id=peer.router_id, name=peer.router.name, address=lan, reason=reason,
+                            automatic=peer.firewall_enabled, status=peer.tunnel[0], state=peer.tunnel[1],
                             username=profile.username if profile else "", port=profile.port if profile else None,
-                            profile=profile.pk if profile else None))
+                            profile=stored_id(peer), renew=bool(stored_id(peer) and not profile)))
     error = ""
     if not wg_views.proxy_enabled():
         error = "Для терминала нужен настроенный HTTPS-шлюз приложений AmneziaWG."
@@ -81,14 +93,17 @@ def issue(request, pk):
     peer = get_object_or_404(peers(request.user), router_id=pk)
     if not eligible(peer):
         return error("Проверьте подключение AmneziaWG.", 409)
+    address = home(peer)
+    if not address:
+        return error("Нет подтверждённого локального IP. Обновите данные клиента и проверьте настройки хаба.", 409)
+    if request.POST.get("address", address) != address:
+        return error("Локальный IP изменился. Обновите список клиентов.", 409)
     profile = current_profile(peer)
     saved = request.POST.get("mode") == "saved"
-    if (request.POST.get("profile", "") != (str(profile.pk) if profile else "")
-            or (saved and not profile)):
+    if request.POST.get("profile", "") != str(stored_id(peer) or "") or (saved and not profile):
         return error("Данные входа изменились. Обновите список.", 409)
     if saved:
         username, port = profile.username, profile.port
-        address = destination(peer, profile.binding)
     elif request.POST.get("mode") == "manual":
         username, port = request.POST.get("username", "").strip(), request.POST.get("port", "")
         if not re.fullmatch(r"[a-zA-Z0-9._-]{1,64}", username):
@@ -96,10 +111,6 @@ def issue(request, pk):
         if not re.fullmatch(r"[0-9]{1,5}", port) or not 1 <= int(port) <= 65535:
             return error("Порт должен быть от 1 до 65535.")
         port = int(port)
-        lan = home(peer)
-        address = request.POST.get("address", lan or peer.ip)
-        if not address or address not in (peer.ip, lan):
-            return error("Адрес роутера изменился. Обновите список клиентов.", 409)
     else:
         return error("Выберите способ входа.")
     now = timezone.now()
@@ -113,7 +124,7 @@ def issue(request, pk):
     TerminalGrant.objects.create(
         peer=peer, binding=binding(peer, address), session_id=request.session.session_key, host_id=host,
         digest=hashlib.sha256(ticket.encode()).hexdigest(), expires=now + timedelta(seconds=45),
-        profile_id_at_issue=profile.pk if profile else None, username=username, port=port,
+        profile_id_at_issue=stored_id(peer), username=username, port=port,
         saved=saved, remember=not saved and request.POST.get("remember") == "yes")
     return JsonResponse({"url": f"wss://{host}.{settings.WG_PROXY_DOMAIN}{PATH}", "ticket": ticket, "address": address})
 
@@ -123,7 +134,7 @@ def issue(request, pk):
 @transaction.atomic
 def forget(request, pk):
     peer = get_object_or_404(peers(request.user), router_id=pk)
-    profile = current_profile(peer)
+    profile = getattr(peer, "terminal_profile", None)
     if not profile or str(profile.pk) != request.POST.get("profile"):
         return error("Данные входа изменились. Обновите список.", 409)
     peer.terminal_grants.all().delete()
@@ -149,10 +160,10 @@ def checked(**filters):
         raise Denied
     owner = grant.peer.router.owner
     data = grant.session.get_decoded()
-    profile = current_profile(grant.peer)
     if (not owner.is_active or owner.must_change_password or data.get(SESSION_KEY) != str(owner.pk)
             or not secrets.compare_digest(data.get(HASH_SESSION_KEY, ""), owner.get_session_auth_hash())
-            or grant.profile_id_at_issue != (profile.pk if profile else None)):
+            or grant.profile_id_at_issue != stored_id(grant.peer)
+            or (grant.saved and not current_profile(grant.peer))):
         raise Denied
     return grant
 

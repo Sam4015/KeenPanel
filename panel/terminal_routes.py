@@ -1,4 +1,4 @@
-"""SSH endpoints are restricted to this tunnel and its verified Home interface."""
+"""Only the verified Home IPv4 of the selected router can be an SSH endpoint."""
 import hashlib
 import json
 
@@ -15,17 +15,13 @@ def home(peer):
         return ""
 
 
-def binding(peer, address=None):
-    identity = [peer.pk, peer.public, peer.ip, peer.router_id, peer.router.owner_id]
-    # Preserve pre-LAN tickets and saved host keys for the VPN endpoint only.
-    if address and address != peer.ip:
-        identity.append(address)
+def binding(peer, address):
+    # The tunnel identifies the route. Only LAN bindings include the destination.
+    identity = [peer.pk, peer.public, peer.ip, peer.router_id, peer.router.owner_id, address]
     return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
 
 
 def destination(peer, signature):
-    if signature == binding(peer):
-        return peer.ip
     lan = home(peer)
     if lan and signature == binding(peer, lan):
         return lan

@@ -4,11 +4,11 @@
 {% block crumb %}Терминал{% endblock %}
 {% block styles %}
 <link rel="stylesheet" href="{% static 'panel/vendor/terminal/xterm-6.0.0.css' %}">
-<link rel="stylesheet" href="{% static 'panel/terminal.css' %}?v=1">
+<link rel="stylesheet" href="{% static 'panel/terminal.css' %}?v=2">
 <script defer src="{% static 'panel/vendor/terminal/xterm-6.0.0.js' %}"></script>
 <script defer src="{% static 'panel/vendor/terminal/fit-0.11.0.js' %}"></script>
 <script defer src="{% static 'panel/terminal-selection.js' %}?v=1"></script>
-<script defer src="{% static 'panel/terminal.js' %}?v=2"></script>
+<script defer src="{% static 'panel/terminal.js' %}?v=3"></script>
 {% endblock %}
 {% block content %}
 <div id="ssh-workspace">
@@ -27,18 +27,18 @@
     <section hidden><h2 class="row">Без сохранённого входа <span class="ssh-count"></span></h2><div class="card"></div></section>
     {% if not clients %}<div class="empty-state">Добавьте клиента с туннелем AmneziaWG, чтобы открыть терминал.</div>{% endif %}
     {% for c in clients %}
-    <div class="row ssh-row" data-id="{{ c.id }}" data-name="{{ c.name }}" data-ip="{{ c.ip }}"
-         data-address="{{ c.address }}" data-lan="{{ c.lan }}" data-auto="{{ c.automatic|yesno:'yes,no' }}"
+    <div class="row ssh-row" data-id="{{ c.id }}" data-name="{{ c.name }}"
+         data-address="{{ c.address }}" data-renew="{{ c.renew|yesno:'yes,no' }}" data-auto="{{ c.automatic|yesno:'yes,no' }}"
          data-username="{{ c.username }}" data-port="{{ c.port|default:'' }}" data-profile="{{ c.profile|default:'' }}"
          data-connect="{% url 'terminal_connect' c.id %}" data-forget="{% url 'terminal_forget' c.id %}">
       <button type="button" class="row grow ssh-identity">
         <span class="client-row-avatar {{ c.status }}" aria-label="{{ c.state }}">{{ c.name|first|upper }}</span>
         <span><strong>{{ c.name }}</strong>
           <small class="ssh-meta"><svg><use href="#i-ssh-key"/></svg> <span></span></small>
-          {% if not c.available %}<small>Туннель недоступен</small>{% endif %}
+          {% if c.reason %}<small>{{ c.reason }}</small>{% endif %}
         </span>
       </button>
-      <button type="button" class="secondary ssh-go" {% if not c.available or gateway_error %}disabled{% endif %}></button>
+      <button type="button" class="secondary ssh-go" {% if c.reason or gateway_error %}disabled{% endif %}></button>
       <button type="button" class="square ssh-edit" aria-label="Настройки входа · {{ c.name }}"><svg><use href="#i-more"/></svg></button>
     </div>
     {% endfor %}
@@ -75,7 +75,6 @@
     <div class="row ssh-destination"><svg><use href="#i-router"/></svg><strong></strong><small></small></div>
     <form method="post" autocomplete="off">
       {% csrf_token %}
-      <label id="ssh-address-label">Адрес подключения<select id="ssh-address"></select></label>
       <small id="ssh-access"></small>
       <div class="ssh-fields">
         <label>Логин<input required maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false" id="ssh-user"></label>
