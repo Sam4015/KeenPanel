@@ -1,5 +1,6 @@
 """Transactional maintenance for KeenPanel installations with a dedicated AWG hub."""
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -262,7 +263,16 @@ def update(hub):
                 "Нужен отдельный перенос службы сертификатов.")
     migrations = {p.stem for p in (SOURCE/"panel/migrations").glob("[0-9]*.py")}
     installed = database(DB)
-    require(installed <= migrations, "База новее релиза. Обновление отменено.")
+    # This pinned recovery release can undo only the two new terminal tables.
+    # Run the verified reverse migration on a fresh copy of the current data.
+    rollback = installed == migrations | {"0041_terminal_profiles"} and "0041_terminal_profiles" not in migrations
+    if rollback:
+        migration = app/"panel/migrations/0041_terminal_profiles.py"
+        trusted(migration)
+        require(hashlib.sha256(migration.read_bytes()).hexdigest() ==
+                "ffa6520dc00c9953ff95581dafea7de7fac44a1dbf1c06672fcb91041cf23f46",
+                "Неизвестная версия миграции терминала.")
+    require(rollback or installed <= migrations, "База новее релиза. Обновление отменено.")
     files = release_files(SOURCE)
     assets = {Path("staticfiles")/p.relative_to("panel/static"): v for p, v in files.items()
               if p.is_relative_to("panel/static")}
@@ -310,6 +320,12 @@ def update(hub):
                 "-C", "/", *(str(p.relative_to("/")) for p in
                              [hub.env, CONF, LIB, DATA, *[app/n for n in MANAGED+["staticfiles", ".venv"]
                                                        if (app/n).exists()]]))
+            # Fail before switching releases if the archive is unreadable or incomplete.
+            run("tar", "-tzf", backup/"installation.tar.gz",
+                *(str(p.relative_to("/")) for p in (DB, hub.env, CONF/"hub.cred",
+                                                   app/"manage.py", app/"panel/models.py", app/"requirements.txt")))
+            run("gzip", "-t", backup/"installation.tar.gz")
+            print("Проверен архив установки, базы и конфигурации.", flush=True)
             database(DB, original)
             database(original, trial)
             if dependencies:
@@ -321,6 +337,8 @@ def update(hub):
                     run(app/".venv/bin/pip", "install", "-r", stage/"requirements.txt")
                 finally:
                     os.umask(mask)
+            if rollback:
+                hub.manage(app, trial, "migrate", "panel", "0040_router_interface_alerts", "--noinput")
             hub.manage(stage, trial, "check")
             hub.manage(stage, trial, "migrate", "--noinput")
             hub.manage(stage, trial, "migrate", "--check")
