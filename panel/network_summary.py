@@ -8,6 +8,7 @@ from time import time
 from django.utils import timezone
 
 from . import traffic
+from .device_types import UNSPECIFIED, device_type, hostname_hint
 from .models import NetworkSnapshot
 from .traffic_periods import JITTER, summaries
 
@@ -88,43 +89,6 @@ def medium(host, station, mws, signal, radios):
     return "other"
 
 
-# Match model families, not a manufacturer or an OS shared by unrelated devices.
-# Specific types go first (Galaxy Tab, Android TV Box, Xiaomi Robot Vacuum).
-DEVICE_TYPES = (
-    ("Робот-пылесос", "vacuum", r"roborock|roomba|(?:robot ?)?vacuum|пылесос"),
-    ("ТВ-приставка", "box", r"tanix|(?:mi|tv) ?box|apple ?tv|fire ?tv|chromecast|set ?top ?box|тв приставка"),
-    ("Телевизор", "tv", r"tv|smart ?tv|телевизор|(?:lg ?)?webos ?tv|bravia|tcl (?:\d{2})?[cpq]\d+[a-z]*"),
-    ("Планшет", "tablet", r"ipad(?:air|pro|mini)?\d*|tablet|планшет|galaxy ?tab\w*|(?:xiaomi|redmi|mi) ?pad\d*"),
-    ("Ноутбук", "laptop", r"macbook(?:air|pro)?\d*|laptop|notebook|ноутбук|thinkpad|ideapad|xiaoxin(?:pro\d*)?|zenbook"),
-    ("Игровая консоль", "game", r"playstation\d*|ps[345]|xbox|nintendo|game ?console|консоль"),
-    ("Смартфон", "phone", r"iphone\d*(?:pro(?:max)?|plus|mini|se)?|(?:smart|mobile ?)?phone|смартфон|телефон|"
-                         r"galaxy ?[asmfz]\d+\w*|redmi ?(?:note ?)?\d+\w*|pixel ?\d+\w*"),
-    ("Компьютер", "desktop", r"desktop|computer|pc|imac|mac mini|компьютер"),
-    ("Роутер", "router", r"router|роутер|keenetic"),
-)
-
-
-def match_device(value):
-    value = value.casefold()
-    words = re.sub(r"[\W_]+", " ", value).strip()
-    for label, icon, pattern in DEVICE_TYPES:
-        if value == label.casefold() or re.search(rf"\b(?:{pattern})\b", words):
-            return label, icon
-    return "", "globe"
-
-
-def device_type(host):
-    # Resolve at read time so existing snapshots benefit without polling the router.
-    reported = (host.get("kind") or "").strip()
-    if reported.casefold() not in ("", "unknown", "other", "generic", "неизвестно", "другое", "-"):
-        label, icon = match_device(reported)
-        return label or reported, icon, False
-    label, icon = match_device(host["name"])
-    if not label and host.get("kind_hint"):
-        label, icon = match_device(host["kind_hint"])
-    return label, icon, bool(label)
-
-
 def normalize(hosts, stations, interfaces=()):
     radios = radio_bands(interfaces)
     wifi = {mac: row for row in stations if (mac := mac_address(row))
@@ -154,17 +118,15 @@ def normalize(hosts, stations, interfaces=()):
         signal = number(station.get("rssi", mws.get("rssi", host.get("rssi"))))
         if signal is not None and not -130 <= signal < 0:
             signal = None
-        kind = host.get("device-type")
+        kind = next((v.strip()[:48] for v in (host.get("device-type"), station.get("device-type"))
+                     if isinstance(v, str) and v.strip().casefold() not in UNSPECIFIED), "")
         devices[mac] = {"name": name, "ip": ip, "online": online,
-                        "kind": kind[:48] if isinstance(kind, str) else "",
+                        "kind": kind,
                         "medium": medium(host, station, mws, signal, radios), "signal": signal,
                         "counts": traffic.byte_pair(host), "uptime": number(host.get("uptime"))}
-        # A custom display name can mask a useful hostname. Keep only its category.
-        hostname = host.get("hostname")
-        if isinstance(hostname, str) and hostname.strip()[:80] != name:
-            hint, _ = match_device(hostname.strip()[:80])
-            if hint:
-                devices[mac]["kind_hint"] = hint
+        hint = hostname_hint(host, station, name)
+        if hint:
+            devices[mac]["kind_hint"] = hint
     return devices if devices or not hosts else None
 
 
@@ -333,15 +295,23 @@ def inventory(samples, start):
     totals, coverage = device_usage(samples, start)
     last_seen = {}
     known = {}
+    types = {}
     for sample in samples:
         for mac, host in (sample.hosts or {}).items():
             known[mac] = host
+            # Offline records can lose the hostname. Only reuse observations from
+            # this connection and day, never a global MAC-to-type mapping.
+            if sample.stamp > start:
+                category = device_type(host)
+                previous = types.get(mac)
+                if category.label and (not previous or previous.inferred or not category.inferred):
+                    types[mac] = category
             if host["online"]:
                 last_seen[mac] = sample.stamp
 
     def device(mac):
         host = known[mac]
-        kind, icon, inferred = device_type(host)
+        kind, icon, inferred = types.get(mac) or device_type(host)
         return dict(mac=mac, icon=icon, name=host["name"] or host["ip"] or mac, ip=host["ip"], kind=kind,
                     kind_inferred=inferred,
                     online=host["online"], signal=host["signal"] if host["online"] else None,

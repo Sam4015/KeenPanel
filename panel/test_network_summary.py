@@ -176,7 +176,39 @@ class NetworkTests(TestCase):
         row["kind"] = "Laptop"
         self.assertEqual(net.device_type(row), ("Ноутбук", "laptop", False))
         row["kind"] = "Сетевой принтер"
-        self.assertEqual(net.device_type(row), ("Сетевой принтер", "globe", False))
+        self.assertEqual(net.device_type(row), ("Сетевой принтер", "printer", False))
+        row["kind"] = "Домофон"
+        self.assertEqual(net.device_type(row), ("Домофон", "globe", False))
+
+    def test_device_type_is_scoped_to_the_current_network_and_day(self):
+        office = Router.objects.create(owner=self.owner, name="Second network")
+        other = Connection.objects.create(router=office, name="Router")
+        # A private MAC may occur in multiple unrelated networks.
+        host = dict(HOST, name="Гостиная")
+        station = {"mac": MAC, "hostname": "IP-Camera-7"}
+        net.save_snapshot(self.c, self.now-60, net.normalize([host], [station]))
+        net.save_snapshot(other, self.now-60, net.normalize([dict(host, hostname="Office-LaserJet")], []))
+        for connection in (self.c, other):
+            net.save_snapshot(connection, self.now, net.normalize([dict(host, active=False)], []))
+        self.assertEqual(net.dashboard(self.c)["lan"]["devices"][0]["kind"], "Камера")
+        self.assertEqual(net.dashboard(other)["lan"]["devices"][0]["kind"], "Принтер")
+        samples = list(self.c.network_snapshots.order_by("stamp"))
+        self.assertEqual(net.inventory(samples, self.now-30)["devices"][0]["kind"], "")
+
+    def test_other_network_names_and_generic_device_types(self):
+        for name, kind in [
+            ("home-DiskStation", "Сетевое хранилище"), ("Yandex-Station-Max", "Колонка"),
+            ("SM-G991B", "Смартфон"), ("SM-T510", "Планшет"), ("Apple-Watch", "Умные часы"),
+            ("офисный_ПК", "Компьютер"), ("камера-подъезд", "Камера"), ("Office-Chromebook", "Ноутбук"),
+            ("Устройство", ""), ("Samsung", ""), ("192.168.1.42", ""),
+        ]:
+            with self.subTest(name=name):
+                self.assertEqual(net.device_type({"name": name})[0], kind)
+        for placeholder in ("unknown device", "не определён", "0"):
+            self.assertFalse(net.device_type({"name": "Кухня", "kind": placeholder}).label)
+        station = {"mac": MAC, "device-type": "printer"}
+        row = net.normalize([dict(HOST, **{"device-type": "unknown"})], [station])[MAC]
+        self.assertEqual(net.device_type(row), ("Принтер", "printer", False))
 
     def test_day_chart_and_ranking_are_separate_and_isolated(self):
         other = Connection.objects.create(router=self.router, name="Other")
