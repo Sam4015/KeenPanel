@@ -20,6 +20,19 @@
             <button type="button" data-interface-mode="all" aria-pressed="{{ c.hide_inactive_interfaces|yesno:'false,true' }}">Все статусы</button>
             <button type="button" data-interface-mode="active" aria-pressed="{{ c.hide_inactive_interfaces|yesno:'true,false' }}">Только активные</button>
           </div>
+          {% if alerts_total %}
+          <div class="interface-alerts" data-alert-url="{% url 'interface_alerts' router.pk %}">
+            <div class="grow">
+              <strong>Уведомления о доступности</strong>
+              <small data-alert-count aria-live="polite">Включено {{ alerts_count }} из {{ alerts_total }}</small>
+            </div>
+            <button type="button" class="interface-bell" data-all-alerts
+                    aria-label="{% if alerts_count %}Отключить{% else %}Включить{% endif %} уведомления для всех интерфейсов клиента"
+                    aria-pressed="{% if not alerts_count %}false{% elif alerts_count == alerts_total %}true{% else %}mixed{% endif %}">
+              <svg aria-hidden="true"><use href="#i-alert-on"/></svg><svg aria-hidden="true"><use href="#i-alert-off"/></svg>
+            </button>
+          </div>
+          {% endif %}
           <div class="interface-selection">
             <strong>Группы</strong>
             <small class="grow" data-group-count aria-live="polite"></small>
@@ -47,7 +60,7 @@
         </div>
         {% include "panel/traffic.html" %}
         {% endif %}
-        <div class="interface-groups-list">{% include "panel/interface_groups.html" with interfaces=c.interface_items hidden_groups=c.hidden_interface_groups %}</div>
+        <div class="interface-groups-list">{% include "panel/interface_groups.html" with interfaces=interface_rows hidden_groups=c.hidden_interface_groups %}</div>
       </div>
     </article>
 {% endwith %}

@@ -349,7 +349,7 @@ let refreshing = false;
 
 function canRefresh() {
   return !document.hidden && !document.querySelector("dialog[open]") &&
-    !content.querySelector("form[data-dirty], .is-dragging, .interface-groups-list[aria-busy], .interface-type-filter[aria-busy], [data-interface-drag-handle]:focus, " +
+    !content.querySelector("form[data-dirty], .is-dragging, .interface-groups-list[aria-busy], .interface-type-filter[aria-busy], [data-alert-url][aria-busy], [data-interface-drag-handle]:focus, " +
       "input:focus:not([data-search]), textarea:focus, select:focus, form.check[aria-busy=true]");
 }
 function reveal(element, offset = 0) {
@@ -642,6 +642,45 @@ function bindRouter(signal) {
   });
 }
 
+function bindInterfaceAlerts(panel, csrf, feedback) {
+  const section = panel.querySelector("[data-alert-url]");
+  if (!section) return;
+  const master = section.querySelector("[data-all-alerts]");
+  const bells = panel.querySelectorAll("[data-alert-key]");
+  panel.addEventListener("click", async event => {
+    const button = event.target.closest("[data-all-alerts],[data-alert-key]");
+    if (!button || section.hasAttribute("aria-busy")) return;
+    const enabled = button.getAttribute("aria-pressed") === "false";
+    const target = button === master ? {all:true} : {interface:button.dataset.alertKey};
+    section.setAttribute("aria-busy", "true");
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    try {
+      const response = await fetch(section.dataset.alertUrl, {
+        method:"POST", credentials:"same-origin", redirect:"error", signal:controller.signal,
+        headers:{"Content-Type":"application/json","X-CSRFToken":decodeURIComponent(csrf || "")},
+        body:JSON.stringify({...target, enabled})
+      });
+      if (!response.ok) throw new Error();
+      const {alerts} = await response.json();
+      const values = Object.values(alerts);
+      const count = values.filter(Boolean).length;
+      for (const bell of bells) {
+        const value = alerts[bell.dataset.alertKey];
+        if (typeof value === "boolean") bell.setAttribute("aria-pressed", String(value));
+      }
+      master.setAttribute("aria-pressed", !count ? "false" : count === values.length ? "true" : "mixed");
+      master.setAttribute("aria-label", (count ? "Отключить" : "Включить") + " уведомления для всех интерфейсов клиента");
+      section.querySelector("[data-alert-count]").textContent = "Включено " + count + " из " + values.length;
+    } catch {
+      feedback("Не удалось сохранить уведомления. Обновите список.", 6000);
+    } finally {
+      clearTimeout(timeout);
+      section.removeAttribute("aria-busy");
+    }
+  });
+}
+
 function bindInterfaceFilter(panel, rows, csrf, feedback) {
   const filter = panel.querySelector("[data-interface-type-filter]");
   if (!filter) return;
@@ -653,11 +692,30 @@ function bindInterfaceFilter(panel, rows, csrf, feedback) {
   const hiddenGroups = () => inputs.filter(input => !input.checked).map(input => input.value);
   let activeOnly = filter.querySelector('[data-interface-mode="active"]').getAttribute("aria-pressed") === "true";
 
-  function render() {
+  const transitions = new WeakMap();
+  function render(live = false) {
+    const animate = live && panel.offsetHeight && !matchMedia("(prefers-reduced-motion: reduce)").matches;
     const hidden = new Set(hiddenGroups());
     for (const row of rows) {
       const hide = hidden.has(row.dataset.interfaceType) || (activeOnly && row.dataset.status !== "online");
-      if (row.hidden !== hide) row.hidden = hide;
+      transitions.get(row)?.cancel();
+      transitions.delete(row);
+      if (row.hidden === hide) continue;
+      if (!animate) {
+        row.hidden = hide;
+        continue;
+      }
+      row.hidden = false;
+      const animation = row.animate([
+        {height:"0px", opacity:0, overflow:"hidden"},
+        {height:row.offsetHeight + "px", opacity:1, overflow:"hidden"}
+      ], {duration:230, easing:"ease-in-out", direction:hide ? "reverse" : "normal"});
+      transitions.set(row, animation);
+      animation.onfinish = () => {
+        if (transitions.get(row) !== animation) return;
+        row.hidden = hide;
+        transitions.delete(row);
+      };
     }
     for (const mode of modes) {
       mode.setAttribute("aria-pressed", String((mode.dataset.interfaceMode === "active") === activeOnly));
@@ -669,6 +727,32 @@ function bindInterfaceFilter(panel, rows, csrf, feedback) {
       category.querySelector("[data-category-count]").textContent = selected + " из " + category.querySelectorAll("input").length;
     }
   }
+
+  panel.addEventListener("keen:interface-states", event => {
+    if (panel.querySelector(".is-sorting")) return;
+    let changed = false;
+    for (const row of rows) {
+      const bell = row.querySelector("[data-alert-key]");
+      if (!bell) continue;
+      const state = event.detail[bell.dataset.alertKey];
+      if (!Array.isArray(state)) continue;
+      const [status, stamp] = state;
+      const us = Math.round(stamp * 1e6);
+      if (us <= Number(bell.dataset.observedUs) || !["online", "offline"].includes(status)) continue;
+      bell.dataset.observedUs = us;
+      if (status === row.dataset.status) continue;
+      row.dataset.status = status;
+      const led = row.querySelector(".status-led");
+      led.className = "status-led " + status;
+      led.setAttribute("aria-label", "Состояние интерфейса: " + (status === "online" ? "Подключён" : "Отключён"));
+      changed = true;
+    }
+    if (!changed) return;
+    const total = panel.closest("#network")?.querySelector("summary small");
+    const active = rows.filter(row => row.dataset.status === "online").length;
+    if (total) total.title = "Активны " + active + " из " + rows.length;
+    render(true);
+  });
 
   // Send one setting at a time. Rapid changes replace the pending selection.
   const saved = {hide_inactive:activeOnly, hidden_groups:hiddenGroups()};
@@ -742,6 +826,7 @@ function bindInterfaces(signal) {
     const groupList=panel.querySelector(".interface-groups-list");
     const interfaceRows=groupList?[...groupList.querySelectorAll(":scope > .diagnostic-interface")]:[];
     bindInterfaceFilter(panel, interfaceRows, csrf, feedback);
+    bindInterfaceAlerts(panel, csrf, feedback);
     const persistOrder=async()=>{
       if(!endpoint||!status)return;
       feedback("Сохраняем порядок…");
@@ -955,13 +1040,17 @@ function bindHealth(signal) {
           redirect: "error", signal: controller.signal
         });
         if (!response.ok && response.status !== 404) throw new Error();
-        const {apps, live, deleting, missing} = await response.json();
+        const {apps, live, deleting, missing, interface_states} = await response.json();
         if (signal.aborted) return;
         if (isCard && ((response.status === 404 && missing) || (response.ok && deleting))) {
           location.replace(document.querySelector("main").dataset.clientsUrl);
           return;
         }
         if (!response.ok) throw new Error();
+        if (isCard && interface_states) {
+          card.querySelector("[data-interface-panel]")?.dispatchEvent(
+            new CustomEvent("keen:interface-states", {detail:interface_states}));
+        }
         if (isCard && !!tunnel !== !!live) {
           await refreshContent();
           return;

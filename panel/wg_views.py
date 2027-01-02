@@ -961,7 +961,7 @@ def app_edit(request, pk, app_pk=None):
 def app_statuses(request, pk=None):
     apps = LocalApp.objects.filter(peer__router__owner=request.user)
     if pk is not None:
-        router = Router.objects.select_related("wg").filter(owner=request.user, pk=pk).first()
+        router = Router.objects.select_related("wg", "interfacesnapshot").filter(owner=request.user, pk=pk).first()
         if not router:
             return JsonResponse({"missing": True}, status=404)
         if hasattr(router, "wg") and router.wg.deleting:
@@ -969,6 +969,9 @@ def app_statuses(request, pk=None):
         apps = apps.filter(peer__router=router)
     fields = ("id", "status", "checked_at", "check_message", "check_started_at")
     result = {"apps": [status_data(app) for app in apps.only(*fields)]}
+    if pk is not None and hasattr(router, "interfacesnapshot"):
+        # Piggyback on the existing card refresh. No RCI calls for live status.
+        result["interface_states"] = router.interfacesnapshot.states
     if pk is not None and hasattr(router, "wg"):
         connections = list(router.connections.only(
             "router_id", "status", "checked_at", "wg_peer_id", "diagnostic_message",

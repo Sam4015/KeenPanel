@@ -8,6 +8,7 @@ from time import time
 from django.utils import timezone
 
 from . import traffic
+from .device_types import UNSPECIFIED, device_type, hostname_hint
 from .models import NetworkSnapshot
 from .traffic_periods import JITTER, summaries
 
@@ -117,11 +118,15 @@ def normalize(hosts, stations, interfaces=()):
         signal = number(station.get("rssi", mws.get("rssi", host.get("rssi"))))
         if signal is not None and not -130 <= signal < 0:
             signal = None
-        kind = host.get("device-type")
+        kind = next((v.strip()[:48] for v in (host.get("device-type"), station.get("device-type"))
+                     if isinstance(v, str) and v.strip().casefold() not in UNSPECIFIED), "")
         devices[mac] = {"name": name, "ip": ip, "online": online,
-                        "kind": kind[:48] if isinstance(kind, str) else "",
+                        "kind": kind,
                         "medium": medium(host, station, mws, signal, radios), "signal": signal,
                         "counts": traffic.byte_pair(host), "uptime": number(host.get("uptime"))}
+        hint = hostname_hint(host, station, name)
+        if hint:
+            devices[mac]["kind_hint"] = hint
     return devices if devices or not hosts else None
 
 
@@ -283,16 +288,6 @@ def date(stamp):
     return datetime.fromtimestamp(stamp, tz=timezone.get_current_timezone())
 
 
-def device_icon(host):
-    model = (host["kind"] + " " + host["name"]).casefold()
-    for icon, terms in (("laptop", ("macbook", "laptop", "ноутбук", "computer", "desktop")),
-                        ("phone", ("iphone", "phone", "телефон", "android", "xiaomi", "galaxy")),
-                        ("game", ("playstation", "xbox", "console", "nintendo"))):
-        if any(term in model for term in terms):
-            return icon
-    return "globe"
-
-
 def inventory(samples, start):
     latest = next((s for s in reversed(samples) if s.hosts is not None and s.stamp > start), None)
     if not latest:
@@ -300,15 +295,25 @@ def inventory(samples, start):
     totals, coverage = device_usage(samples, start)
     last_seen = {}
     known = {}
+    types = {}
     for sample in samples:
         for mac, host in (sample.hosts or {}).items():
             known[mac] = host
+            # Offline records can lose the hostname. Only reuse observations from
+            # this connection and day, never a global MAC-to-type mapping.
+            if sample.stamp > start:
+                category = device_type(host)
+                previous = types.get(mac)
+                if category.label and (not previous or previous.inferred or not category.inferred):
+                    types[mac] = category
             if host["online"]:
                 last_seen[mac] = sample.stamp
 
     def device(mac):
         host = known[mac]
-        return dict(mac=mac, icon=device_icon(host), name=host["name"] or host["ip"] or mac, ip=host["ip"], kind=host["kind"],
+        kind, icon, inferred = types.get(mac) or device_type(host)
+        return dict(mac=mac, icon=icon, name=host["name"] or host["ip"] or mac, ip=host["ip"], kind=kind,
+                    kind_inferred=inferred,
                     online=host["online"], signal=host["signal"] if host["online"] else None,
                     via=dict(MEDIA).get(host["medium"]), seen=date(last_seen[mac]) if mac in last_seen else None,
                     usage=volume(totals[mac]) if mac in totals else None)

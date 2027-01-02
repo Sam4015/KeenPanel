@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 
 from django import forms
 from django.conf import settings
-from . import network_summary, pwa, traffic, tunnel_history, wg_firewall, wg_health, wg_setup, wg_views, wireguard
+from . import interface_events, network_summary, pwa, traffic, tunnel_history, wg_firewall, wg_health, wg_setup, wg_views, wireguard
 from .wg_transport import router_lan
 from .client_summary import client_summary, connection_state, https_origin, latest
 
@@ -233,7 +233,7 @@ def dismiss_removal(request, notice_id):
 @must_rotate
 def router_detail(request, pk):
     router = get_object_or_404(
-        Router.objects.select_related("wg", "wireguardlease").prefetch_related("connections", "wg__apps"),
+        Router.objects.select_related("wg", "wireguardlease", "interfacesnapshot").prefetch_related("connections", "wg__apps"),
         owner=request.user, pk=pk)
     if hasattr(router, "wg") and router.wg.deleting:
         return render(request, "panel/removal.html", {"router": router, "peer": router.wg})
@@ -253,7 +253,11 @@ def router_detail(request, pk):
     source = info["interfaces"]
     if source and source.interfaces_data:
         info["network_summary"] = network_summary.dashboard(source)
-    info["active_interfaces"] = sum(row.get("status_key") == "online" for row in source.interface_items) if source else 0
+        alerts = interface_events.alert_map(router, connections)
+        snapshot = getattr(router, "interfacesnapshot", None)
+        rows = list(interface_events.card_rows(source, snapshot.states if snapshot else {}, alerts))
+        info.update(interface_rows=rows, active_interfaces=sum(row.get("status_key") == "online" for row in rows),
+                    alerts_count=sum(alerts.values()), alerts_total=len(alerts))
     if not info["wg_connection"]:
         info["wg_existing_login"] = wg_setup.RouterLogin(auto_id="existing_%s")
         info["wg_existing_form"] = wg_setup.LocalAccess(auto_id="existing_%s")
@@ -730,6 +734,39 @@ def interface_order(request, pk, connection_pk):
 
 @must_rotate
 @require_POST
+@transaction.atomic
+def interface_alerts(request, pk):
+    router = get_object_or_404(Router.objects.select_for_update(), pk=pk, owner=request.user)
+    try:
+        payload = json.loads(request.body)
+    except (ValueError, UnicodeDecodeError):
+        return JsonResponse({"error": "Некорректный формат данных."}, status=400)
+    if not isinstance(payload, dict) or not isinstance(payload.get("enabled"), bool):
+        return JsonResponse({"error": "Некорректная настройка уведомлений."}, status=400)
+    enabled = payload["enabled"]
+    connections = list(router.connections.only("router_id", "interfaces_data"))
+    alerts = interface_events.alert_map(router, connections)
+    if set(payload) == {"all", "enabled"} and payload["all"] is True:
+        router.interface_alerts = {"default": enabled}
+    elif set(payload) == {"interface", "enabled"} and isinstance(payload["interface"], str):
+        key = payload["interface"].strip().casefold()
+        if key not in alerts:
+            return JsonResponse({"error": "Обновите список интерфейсов."}, status=409)
+        default = router.interface_alerts.get("default", True)
+        exceptions = set(router.interface_alerts.get("exceptions", []))
+        if enabled == default:
+            exceptions.discard(key)
+        else:
+            exceptions.add(key)
+        router.interface_alerts = {"default": default, "exceptions": sorted(exceptions)}
+    else:
+        return JsonResponse({"error": "Укажите интерфейс или все интерфейсы."}, status=400)
+    router.save(update_fields=["interface_alerts"])
+    return JsonResponse({"alerts": interface_events.alert_map(router, connections)})
+
+
+@must_rotate
+@require_POST
 def interface_visibility(request, pk, connection_pk):
     connection = get_object_or_404(
         Connection, router__owner=request.user, router_id=pk, pk=connection_pk,
@@ -951,6 +988,7 @@ urlpatterns = [
     path("routers/<int:pk>/connections/<int:connection_pk>/interfaces/traffic/",
          must_rotate(traffic.read), name="interface_traffic"),
     path("routers/<int:pk>/connections/<int:connection_pk>/interfaces/order/", interface_order, name="interface_order"),
+    path("routers/<int:pk>/interfaces/alerts/", interface_alerts, name="interface_alerts"),
     path("routers/<int:pk>/connections/<int:connection_pk>/interfaces/visibility/", interface_visibility, name="interface_visibility"),
     path("routers/<int:pk>/connections/<int:connection_pk>/firmware/check/", firmware_check, name="firmware_check"),
     path("routers/<int:pk>/connections/<int:connection_pk>/update/", firmware_update, name="firmware_update"),

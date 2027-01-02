@@ -42,23 +42,42 @@
     <details class="net-fold" id="net-devices">
       <summary><svg><use href="#i-router"/></svg><span class="grow">Все устройства</span><small>{{ lan.devices|length }}</small><svg><use href="#i-right"/></svg></summary>
       <div class="net-devices">
+      <div class="device-tools" hidden>
+        <div class="device-filters" role="group" aria-label="Статус устройства">
+          <button type="button" data-device-filter="all" aria-pressed="true">Все {{ lan.devices|length }}</button>
+          {% if lan.online %}<button type="button" data-device-filter="online" aria-pressed="false"><i class="status-led online"></i>Онлайн {{ lan.online }}</button>{% endif %}
+          {% if lan.offline %}<button type="button" data-device-filter="offline" aria-pressed="false"><i class="status-led offline"></i>Офлайн {{ lan.offline }}</button>{% endif %}
+          {% if lan.unknown %}<button type="button" data-device-filter="unknown" aria-pressed="false"><i class="status-led unknown"></i>Без статуса {{ lan.unknown }}</button>{% endif %}
+          <button type="button" class="square" aria-label="Поиск устройств" aria-controls="device-search" aria-expanded="false"><svg><use href="#i-search"/></svg></button>
+        </div>
+        <label class="search" id="device-search" hidden><svg><use href="#i-search"/></svg><input type="search" aria-label="Имя, IP или MAC" placeholder="Имя, IP или MAC" autocomplete="off" spellcheck="false"></label>
+      </div>
+      <div id="device-list">
       {% for host in lan.devices %}
-      <details>
+      {% with status=host.online|yesno:"online,offline,unknown" label=host.online|yesno:"Онлайн,Офлайн,Без статуса" %}
+      <details id="device-{{ host.mac|cut:':' }}" data-status="{{ status }}" data-ip="{{ host.ip }}" data-mac="{{ host.mac }}">
         <summary>
-          <span class="status-led {% if host.online %}online{% elif host.online == False %}offline{% else %}unknown{% endif %}"
-                role="img" aria-label="{% if host.online %}Онлайн{% elif host.online == False %}Офлайн{% else %}Нет статуса{% endif %}"></span>
-          <span class="grow">{{ host.name }}<small>{{ host.ip|default:"IP неизвестен" }}{% if host.online and host.via != 'Другие' %} · {{ host.via }}{% endif %}</small></span>
+          <span class="status-led {{ status }}" role="img" aria-label="{{ label }}"></span>
+          <span class="grow"><span class="device-name">{{ host.name }}</span>
+            <small>{% if host.online %}{{ host.ip|default:"IP неизвестен" }}{% if host.via != 'Другие' %} · {{ host.via }}{% endif %}{% else %}{{ label }}{% if host.seen %} · {{ host.seen|date:"d.m H:i" }}{% endif %}{% endif %}</small>
+          </span>
           {% if host.usage %}<span class="net-bytes">{{ host.usage }}</span>{% endif %}<svg><use href="#i-right"/></svg>
         </summary>
         <div class="net-meta">
-          {% if host.kind %}<div class="net-line"><span>Тип устройства</span><b>{{ host.kind }}</b></div>{% endif %}
+          <div class="net-line"><span>Статус</span><b class="{{ status }}">{{ label }}</b></div>
+          {% if host.kind %}<div class="net-line"><span>Тип устройства</span><b{% if host.kind_inferred %} title="Определено по имени устройства"{% endif %}>{{ host.kind }}</b></div>{% endif %}
+          <div class="net-line"><span>IP</span><b>{{ host.ip|default:"Неизвестен" }}</b></div>
           <div class="net-line"><span>MAC</span><b>{{ host.mac }}</b></div>
           {% if host.signal %}<div class="net-line"><span>Сигнал</span><b>{{ host.signal }} дБм</b></div>{% endif %}
           {% if host.seen %}<div class="net-line"><span>Замечено в сети</span><b>{{ host.seen|date:"d.m H:i" }}</b></div>{% endif %}
-          {% if host.usage %}<div class="net-line"><span>Трафик по замерам за сутки</span><b>{{ host.usage }}</b></div>{% endif %}
+          <div class="net-line"><span>Трафик по замерам за сутки</span><b>{{ host.usage|default:"Нет замеров" }}</b></div>
         </div>
       </details>
+      {% endwith %}
       {% endfor %}
+      <p class="device-empty" role="status" hidden>Устройства не найдены</p>
+      </div>
+      <button type="button" class="secondary wide device-more" hidden aria-controls="device-list" aria-expanded="false"><span></span><svg><use href="#i-down"/></svg></button>
       </div>
     </details>
     {% endif %}

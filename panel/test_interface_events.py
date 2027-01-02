@@ -73,6 +73,58 @@ class InterfaceEvents(TestCase):
                                   endpoint="https://10.77.0.2:443", interfaces_at=now, interfaces_data=data)
         return trial.selected("tester", "Тест")
 
+    def alerts(self, **payload):
+        return self.client.post(f"/routers/{self.router.pk}/interfaces/alerts/", payload,
+                                content_type="application/json", secure=True)
+
+    def test_muted_syslog_still_updates_card_without_overwriting_counters_or_replaying_events(self):
+        peer = self.peer()
+        api = Mock()
+        api.request.return_value = [{"id": "Wireguard2", "name": "wg-alias", "type": "Wireguard",
+                                     "connected": False, "description": "AWGM WG Server"}]
+        trial.baseline(peer, api)
+        self.assertEqual(self.alerts(interface="Wireguard2", enabled=False).json()["alerts"], {"wireguard2": False})
+        self.assertEqual(trial.accept(peer, ("wireguard2", "online"), timezone.now()), 0)
+        base = f"/routers/{self.router.pk}/"
+        card = self.client.get(f"{base}?interfaces={peer.rci.pk}", secure=True)
+        self.assertContains(card, 'data-status="online" data-interface-type="Wireguard"')
+        self.assertContains(card, '<small>Wireguard2</small>')
+        self.assertContains(card, 'data-alert-key="wireguard2"')
+        self.assertContains(card, 'Включено 0 из 1')
+        self.assertEqual(self.client.get(base + "wg/apps/status/", secure=True).json()["interface_states"]
+                         ["wireguard2"][0], "online")
+        peer.rci.refresh_from_db()
+        self.assertEqual(peer.rci.interfaces_data[0]["status_key"], "offline")
+        self.alerts(interface="wireguard2", enabled=True)
+        self.assertEqual(trial.accept(peer, ("wireguard2", "online"), timezone.now()), 0)
+        self.assertFalse(PanelEvent.objects.exists())
+        self.assertEqual(trial.accept(peer, ("wireguard2", "offline"), timezone.now()), 1)
+
+    def test_router_alert_default_and_exceptions_across_checks(self):
+        self.check(rows(True, ["Wireguard", "PPPoE"]))
+        self.assertEqual(self.alerts(all=True, enabled=False).json()["alerts"], {"wireguard0": False, "pppoe0": False})
+        self.check(rows(False))
+        self.check(rows(True))
+        self.assertFalse(PanelEvent.objects.exists())
+        alerts = self.alerts(interface="PPPoE0", enabled=True).json()["alerts"]
+        self.assertEqual([k for k, v in alerts.items() if v], ["pppoe0"])
+        self.check(rows(False))
+        self.assertEqual(PanelEvent.objects.get().interface_title, "Тест · PPPoE0")
+        self.assertEqual(self.alerts(all=True, enabled=True).json()["alerts"], {k.lower()+"0": True for k in KINDS})
+        self.check(rows(True))
+        self.assertEqual(PanelEvent.objects.count(), 7)
+
+    def test_router_alerts_validate_owner_and_id(self):
+        self.check(rows(True, ["Wireguard", "Port"]))
+        self.assertEqual(self.alerts(interface="Port0", enabled=False).status_code, 409)
+        self.assertEqual(self.alerts(all=True, enabled="false").status_code, 400)
+        self.assertEqual(self.alerts(all=True, interface="wireguard0", enabled=True).status_code, 400)
+        self.assertEqual(self.client.get(f"/routers/{self.router.pk}/interfaces/alerts/", secure=True).status_code, 405)
+        self.client.force_login(User.objects.create_user(username="other"))
+        self.assertEqual(self.alerts(all=True, enabled=False).status_code, 404)
+        self.router.refresh_from_db()
+        self.assertEqual(self.router.interface_alerts, {})
+
     def test_udp_changes_merged_with_checks(self):
         peer = self.peer()
         before = timezone.now()
