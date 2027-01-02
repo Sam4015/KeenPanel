@@ -5,22 +5,57 @@ function terminalSelection(view, term, usable, confirmAction) {
   const screen = view.querySelector(".ssh-screen"), grid = screen.querySelector(".xterm-screen");
   const menu = view.querySelector(".ssh-clipboard"), grips = [...view.querySelectorAll(".ssh-grip")];
   const textBox = document.getElementById("ssh-text"), area = textBox.querySelector("textarea");
-  let held = false, touch = null, timer;
+  const copyButton = menu.querySelector("[data-copy]");
+  let held = false, touch = null, timer, blank = null;
+
+  function dismissOutside(event) {
+    if (!menu.contains(event.target) && !grips.some(g => g.contains(event.target))) clear();
+  }
+  function hideMenu() {
+    menu.hidden = true;
+    document.removeEventListener("pointerdown", dismissOutside, true);
+    grips.forEach(g => g.hidden = true);
+  }
   function paint() {
     const range = term.getSelectionPosition();
-    menu.hidden = !range;
+    if ((!range && !blank) || !usable() || view.hidden) return hideMenu();
+    const box = grid.getBoundingClientRect(), frame = menu.parentElement.getBoundingClientRect();
+    const cell = box.width / term.cols, line = box.height / term.rows;
+    const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
+    const x = pos => box.left - frame.left + pos.x * cell;
+    const y = pos => box.top - frame.top + (pos.y - term.buffer.active.viewportY) * line;
+    const first = range ? range.start : blank, last = range ? range.end : blank;
+    const top = y(first), bottom = y(last) + line;
+    if (bottom <= box.top-frame.top || top >= box.bottom-frame.top) return hideMenu();
     grips.forEach((g,i) => {
-      if (!held || !range) { g.hidden = true; return; }
-      const pos = i ? range.end : range.start;
-      const row = pos.y - term.buffer.active.viewportY;
-      if (row < 0 || row >= term.rows) { g.hidden = true; return; }
-      const box = grid.getBoundingClientRect(), parent = g.parentElement;
-      const frame = parent.getBoundingClientRect();
-      const left = box.left - frame.left + pos.x * box.width / term.cols;
-      g.style.left = Math.max(12, Math.min(frame.width - 12, left)) + "px";
-      g.style.top = (box.top-frame.top + (row+i)*box.height/term.rows) + "px";
-      g.hidden = false;
+      const pos = i ? last : first, row = pos.y - term.buffer.active.viewportY;
+      g.hidden = !held || !range || row < 0 || row >= term.rows;
+      if (g.hidden) return;
+      g.style.left = clamp(x(pos), 12, frame.width-12) + "px";
+      g.style.top = (i ? bottom : top) + "px";
     });
+
+    copyButton.hidden = !range;
+    menu.hidden = false;
+    document.addEventListener("pointerdown", dismissOutside, true);
+    // Keep the popup within the visible console, clear of the selection handles.
+    const width = menu.offsetWidth, height = menu.offsetHeight;
+    const center = first.y === last.y ? (x(first)+x(last))/2 : frame.width/2;
+    const left = clamp(center-width/2, 4, frame.width-width-4);
+    const viewport = window.visualViewport;
+    const visibleBottom = viewport ? viewport.offsetTop + viewport.height : innerHeight;
+    const min = Math.max(box.top, viewport?.offsetTop || 0) - frame.top;
+    const max = Math.min(box.bottom, visibleBottom) - frame.top - height;
+    const gap = held && range ? 23 : 12;
+    const below = top-gap-height < min;
+    // A selection spanning the whole viewport leaves no room on either side.
+    const full = below && bottom+gap > max;
+    const popupTop = full ? (min+max)/2 : below ? bottom+gap : top-gap-height;
+    menu.classList.toggle("below", below);
+    menu.classList.toggle("centered", full);
+    menu.style.left = left + "px";
+    menu.style.top = Math.max(4, popupTop) + "px";
+    menu.style.setProperty("--tip", clamp(center-left, 15, width-15) + "px");
   }
   function point(x,y) {
     const rect = grid.getBoundingClientRect();
@@ -35,23 +70,31 @@ function terminalSelection(view, term, usable, confirmAction) {
       const cell = line.getCell(i);
       return cell && (cell.getWidth()===0 || cell.getChars().trim().length>0);
     };
-    let a=p.x, b=a+1;
-    if (word(a)) {
-      while (a>0 && word(a-1)) a--;
-      while (b<term.cols && word(b)) b++;
-    } else {
-      a=0;
-      b=term.cols;
-    }
     held=true;
     term.blur();
-    term.select(a,p.y,b-a);
+    if (word(p.x)) {
+      let a=p.x, b=a+1;
+      while (a>0 && word(a-1)) a--;
+      while (b<term.cols && word(b)) b++;
+      term.select(a,p.y,b-a);
+    } else {
+      // A hold on the cursor or empty space must not select the prompt.
+      blank=p;
+    }
+    paint();
+  }
+  function selectAll() {
+    if (!usable()) return;
+    blank=null;
+    held=true;
+    term.selectAll();
     paint();
   }
   function clear() {
     held=false;
+    blank=null;
     term.clearSelection();
-    paint();
+    hideMenu();
   }
   function manual(text, copy) {
     if (textBox.open) return;
@@ -102,15 +145,20 @@ function terminalSelection(view, term, usable, confirmAction) {
     catch { if (usable()) manual("",false); }
   }
   menu.onpointerdown=e=>e.preventDefault();
-  menu.querySelector("[data-copy]").onclick=copy;
+  copyButton.onclick=copy;
   menu.querySelector("[data-paste]").onclick=paste;
-  menu.querySelector("[data-select]").onclick=()=>{term.selectAll();paint();};
-  menu.querySelector("[data-clear]").onclick=clear;
+  menu.querySelector("[data-select]").onclick=selectAll;
+  view.querySelector(".ssh-select").onclick=selectAll;
   view.querySelector(".ssh-paste").onclick=paste;
   term.onSelectionChange(paint);
-  term.onScroll(paint);
+  term.onScroll(()=>{if (blank) clear(); else paint();});
   term.onResize(paint);
   term.attachCustomKeyEventHandler(e=>{
+    if (e.key==="Escape" && !menu.hidden) {
+      clear();
+      e.preventDefault();
+      return false;
+    }
     const key=e.key.toLowerCase();
     if (!(e.metaKey || (e.ctrlKey && e.shiftKey)) || !["c","v"].includes(key)) return true;
     if (e.type==="keydown") {
@@ -125,7 +173,7 @@ function terminalSelection(view, term, usable, confirmAction) {
     pasteText(e.clipboardData?.getData("text/plain"));
   },true);
   screen.addEventListener("contextmenu",e=>{
-    if (held || e.pointerType==="touch") e.preventDefault();
+    if (held || touch || e.pointerType==="touch") e.preventDefault();
   },true);
   // A swipe scrolls the buffer. A stationary long press selects a word.
   screen.addEventListener("pointerdown",e=>{
@@ -177,6 +225,9 @@ function terminalSelection(view, term, usable, confirmAction) {
       paint();
     };
   });
-  term.onData(()=>{if (term.hasSelection()) clear();});
-  return ()=>clearTimeout(timer);
+  term.onData(()=>{if (blank || term.hasSelection()) clear();});
+  return () => {
+    clearTimeout(timer);
+    hideMenu();
+  };
 }

@@ -4,25 +4,35 @@
 {% block crumb %}Терминал{% endblock %}
 {% block styles %}
 <link rel="stylesheet" href="{% static 'panel/vendor/terminal/xterm-6.0.0.css' %}">
-<link rel="stylesheet" href="{% static 'panel/terminal.css' %}?v=2">
+<link rel="stylesheet" href="{% static 'panel/terminal.css' %}?v=3">
 <script defer src="{% static 'panel/vendor/terminal/xterm-6.0.0.js' %}"></script>
 <script defer src="{% static 'panel/vendor/terminal/fit-0.11.0.js' %}"></script>
-<script defer src="{% static 'panel/terminal-selection.js' %}?v=1"></script>
-<script defer src="{% static 'panel/terminal.js' %}?v=3"></script>
+<script defer src="{% static 'panel/terminal-selection.js' %}?v=2"></script>
+<script defer src="{% static 'panel/terminal.js' %}?v=4"></script>
 {% endblock %}
 {% block content %}
 <div id="ssh-workspace">
   <header class="row page-head">
     <span class="symbol"><svg><use href="#i-terminal"/></svg></span>
     <div class="grow"><h1>Терминал</h1><small>Entware · AmneziaWG</small></div>
+    {% if clients %}<button type="button" class="square" id="ssh-search-toggle" aria-label="Поиск клиентов" aria-controls="ssh-search" aria-expanded="false"><svg><use href="#i-search"/></svg></button>{% endif %}
   </header>
+  <div class="between" id="ssh-heading" hidden>
+    <button type="button" class="text-btn ssh-clients"><svg><use href="#i-back"/></svg>Клиенты</button>
+    <h2 class="row">Терминал <span class="ssh-count"></span></h2>
+  </div>
   {% if gateway_error %}<p class="notice error">{{ gateway_error }}</p>{% endif %}
-  <div id="ssh-tabs" class="row wrap" hidden>
-    <div class="row grow wrap"></div>
+  <div id="ssh-tabs" class="row" hidden>
+    <div class="row grow" role="group" aria-label="Открытые сеансы"></div>
     <button type="button" class="square" aria-label="Выбрать клиента"><svg><use href="#i-plus"/></svg></button>
   </div>
   <div id="ssh-status" role="status" hidden></div>
   <div id="ssh-list">
+    <label class="search" id="ssh-search" hidden>
+      <svg><use href="#i-search"/></svg>
+      <input type="search" aria-label="Поиск по имени или IP" placeholder="Поиск по имени или IP" autocomplete="off">
+    </label>
+    <p class="muted" id="ssh-no-results" hidden>Клиенты не найдены</p>
     <section hidden><h2 class="row">Сохранённые <span class="ssh-count"></span></h2><div class="card"></div></section>
     <section hidden><h2 class="row">Без сохранённого входа <span class="ssh-count"></span></h2><div class="card"></div></section>
     {% if not clients %}<div class="empty-state">Добавьте клиента с туннелем AmneziaWG, чтобы открыть терминал.</div>{% endif %}
@@ -57,16 +67,16 @@
           <button aria-pressed="false">Ctrl</button><button>Tab</button><button>Esc</button>
           <button>←</button><button>↑</button><button>↓</button><button>→</button>
         </div>
-        <div class="ssh-clipboard" hidden>
+        <div class="ssh-clipboard" role="group" aria-label="Действия с текстом" hidden>
           <button data-copy>Копировать</button><button data-paste>Вставить</button>
-          <button data-select>Выделить всё</button><button data-clear aria-label="Снять выделение">×</button>
+          <button data-select>Выделить всё</button>
         </div>
         <span class="ssh-grip" hidden></span><span class="ssh-grip end" hidden></span>
       </div>
       <div class="between ssh-actions">
-        <button type="button" class="text-btn ssh-clients"><svg><use href="#i-router"/></svg>Клиенты</button>
-        <button type="button" class="text-btn ssh-paste">Вставить</button>
-        <button type="button" class="danger-text ssh-end">Отключиться</button>
+        <button type="button" class="text-btn ssh-select"><svg><use href="#i-ssh-select"/></svg>Выделить</button>
+        <button type="button" class="text-btn ssh-paste"><svg><use href="#i-ssh-paste"/></svg>Вставить</button>
+        <button type="button" class="text-btn ssh-toggle-keys" aria-pressed="true"><svg><use href="#i-ssh-kbd"/></svg>Клавиши</button>
       </div>
     </section>
   </template>

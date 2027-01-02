@@ -2,6 +2,9 @@
   "use strict";
   const root = document.querySelector("#ssh-workspace");
   const list = root.querySelector("#ssh-list");
+  const heading = root.querySelector("#ssh-heading");
+  const search = list.querySelector("#ssh-search"), query = search.querySelector("input");
+  const searchToggle = root.querySelector("#ssh-search-toggle");
   const rows = [...list.querySelectorAll(".ssh-row")];
   const edit = root.querySelector("#ssh-edit"), form = edit.querySelector("form");
   const user = root.querySelector("#ssh-user"), port = root.querySelector("#ssh-port");
@@ -56,6 +59,29 @@
   function hasSavedLogin(d) {
     return !!d.profile && d.renew !== "yes";
   }
+  function filterClients() {
+    const value = query.value.trim().toLowerCase();
+    for (const row of rows) {
+      const {name, address} = row.dataset;
+      row.hidden = !name.toLowerCase().includes(value) && !address.includes(value);
+    }
+    for (const group of list.querySelectorAll("section")) {
+      const count = group.querySelectorAll(".ssh-row:not([hidden])").length;
+      group.querySelector(".ssh-count").textContent = count;
+      group.hidden = !count;
+    }
+    list.querySelector("#ssh-no-results").hidden = !value || rows.some(row => !row.hidden);
+  }
+  query.oninput = filterClients;
+  searchToggle?.addEventListener("click", () => {
+    search.hidden = !search.hidden;
+    searchToggle.setAttribute("aria-expanded", String(!search.hidden));
+    if (search.hidden) {
+      query.value = "";
+      filterClients();
+    } else query.focus();
+  });
+
   function render() {
     const groups = list.querySelectorAll("section");
     for (const row of rows) {
@@ -63,16 +89,16 @@
       const meta = row.querySelector(".ssh-meta");
       meta.querySelector("svg").toggleAttribute("hidden", !saved);
       meta.querySelector("span").textContent = saved ? d.username + " · порт " + d.port : d.address;
-      row.querySelector(".ssh-go").textContent = sessions.has(row) ? "Вернуться" : saved ? "Открыть" : "Настроить";
+      const go = row.querySelector(".ssh-go"), running = sessions.has(row);
+      go.textContent = running ? "Вернуться" : saved ? "Открыть" : "Настроить";
+      go.classList.toggle("running", running);
+      go.classList.toggle("secondary", running || saved);
+      go.classList.toggle("text-btn", !running && !saved);
       row.querySelector(".ssh-edit").hidden = !d.profile;
       meta.hidden = !saved && !d.address;
       groups[saved ? 0 : 1].querySelector(".card").append(row);
     }
-    for (const group of groups) {
-      const count = group.querySelectorAll(".ssh-row").length;
-      group.querySelector(".ssh-count").textContent = count;
-      group.hidden = !count;
-    }
+    filterClients();
   }
 
   function configure(row) {
@@ -132,17 +158,22 @@
     active = session;
     message();
     list.hidden = !!active;
-    tabs.hidden = sessions.size === 0;
+    root.querySelector(".page-head").hidden = !!active;
+    tabs.hidden = heading.hidden = !active;
+    heading.querySelector(".ssh-count").textContent = sessions.size;
     for (const item of sessions.values()) {
       item.view.hidden = active !== item;
       item.tab.setAttribute("aria-pressed", String(item === active));
     }
     if (session) {
+      const strip = session.tab.parentElement;
+      const bounds = strip.getBoundingClientRect(), tab = session.tab.getBoundingClientRect();
+      strip.scrollLeft += Math.min(0, tab.left - bounds.left) + Math.max(0, tab.right - bounds.right);
       session.fit.fit();
       session.term.focus();
     }
   }
-  tabs.querySelector("button").onclick = () => show(null);
+  heading.querySelector(".ssh-clients").onclick = tabs.querySelector("button").onclick = () => show(null);
 
   function end(s, reason = "") {
     if (sessions.get(s.row) !== s) return;
@@ -188,11 +219,13 @@
     const s = {view, row, term, fit, tab, ws, ready:false};
     sessions.set(row,s);
     tab.onclick = () => show(s);
-    view.querySelector(".ssh-clients").onclick = () => show(null);
-    view.querySelectorAll(".ssh-end").forEach(button => button.onclick = () => end(s));
+    view.querySelector(".ssh-end").onclick = () => end(s);
     const max = view.querySelector(".ssh-max");
     max.onclick = () => {
       const expanded = view.classList.toggle("maximized");
+      // The toolbar with the key toggle is hidden while maximized.
+      keys.hidden = !expanded && toggleKeys.getAttribute("aria-pressed") === "false";
+      if (keys.hidden) ctrl.setAttribute("aria-pressed", "false");
       max.setAttribute("aria-label", expanded ? "Свернуть" : "На весь экран");
       term.focus();
     };
@@ -202,6 +235,12 @@
       if (s.ready && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(size));
     });
     const keys = view.querySelector(".ssh-keys"), ctrl = keys.firstElementChild;
+    const toggleKeys = view.querySelector(".ssh-toggle-keys");
+    toggleKeys.onclick = () => {
+      keys.hidden = !keys.hidden;
+      toggleKeys.setAttribute("aria-pressed", String(!keys.hidden));
+      ctrl.setAttribute("aria-pressed", "false");
+    };
     const codes = {Tab:"\t",Esc:"\x1b","←":"\x1b[D","→":"\x1b[C","↑":"\x1b[A","↓":"\x1b[B"};
     keys.onpointerdown = e => e.preventDefault();
     keys.onclick = e => {
